@@ -26,10 +26,15 @@ struct SpotifyUserProfile: Equatable {
     let displayName: String
     let email: String?
     /// "premium" / "free" / "open"；Web API Player 控制需要 premium。
+    /// 2026-02 Spotify 開發模式變更已移除 /me 的 product 欄位，
+    /// 因此 nil 代表「等級未知」，不能當成免費帳號擋下播放控制；
+    /// 是否有 Premium 改以 Player 接口的實際回應為準。
     let product: String?
     let avatarUrl: String?
 
     var isPremium: Bool { product == "premium" }
+    /// 只有接口明確回 free/open 才算已知免費；nil（新版接口）不擋。
+    var isKnownFree: Bool { product == "free" || product == "open" }
 }
 
 struct SpotifyTrackItem: Identifiable, Hashable {
@@ -630,7 +635,9 @@ final class SpotifyAPI: ObservableObject {
 
     /// 在使用者的 Spotify 裝置上播放指定歌曲（完整歌曲由 Spotify App 播，不是本 App 串流）。
     func playOnSpotify(track: SpotifyTrackItem) async throws {
-        if let profile, !profile.isPremium {
+        // product 欄位已被 Spotify 移除（nil = 未知），只擋已知免費帳號；
+        // Premium 使用者直接嘗試控制，權限不足時由接口錯誤提示。
+        if let profile, profile.isKnownFree {
             throw SpotifyError(kind: .premiumRequired)
         }
         let devices = try await availableDevices()
@@ -742,7 +749,9 @@ final class SpotifyAPI: ObservableObject {
             id: id,
             name: obj["name"] as? String ?? "未命名歌單",
             coverUrl: ((obj["images"] as? [[String: Any]])?.first?["url"] as? String),
-            trackCount: ((obj["tracks"] as? [String: Any])?["total"] as? NSNumber)?.intValue,
+            // 2026-02 變更：歌單 tracks 欄位改名 items，兩者都試。
+            trackCount: (((obj["items"] as? [String: Any])?["total"] as? NSNumber)
+                         ?? ((obj["tracks"] as? [String: Any])?["total"] as? NSNumber))?.intValue,
             ownerName: (obj["owner"] as? [String: Any])?["display_name"] as? String,
             desc: obj["description"] as? String
         )

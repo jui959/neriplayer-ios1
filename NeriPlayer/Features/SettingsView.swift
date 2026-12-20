@@ -181,9 +181,13 @@ struct SettingsView: View {
                             .clipShape(Circle())
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.spotify.profile?.displayName ?? "已連結 Spotify")
+                                // Spotify 新版接口不再回傳帳號等級（product），
+                                // 未知時不誤標免費，控制播放以實際回應為準。
                                 Text(app.spotify.profile?.isPremium == true
                                      ? "Premium（可控制 Spotify 播放）"
-                                     : "免費帳號（控制播放需 Premium，可用換源播放）")
+                                     : (app.spotify.profile?.isKnownFree == true
+                                        ? "免費帳號（控制播放需 Premium，可用換源播放）"
+                                        : "已連結（控制播放需 Premium，以 Spotify 回應為準）"))
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
                         }

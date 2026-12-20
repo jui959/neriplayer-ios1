@@ -437,3 +437,16 @@ EQ 的 AVAudioUnitEQ 節點從未 attach 到任何引擎（死代碼，預設關
 - 環境無 Xcode，未編譯驗證，以 GitHub Actions 為準；需實機
   確認：網易雲會員帳號實際回傳檔位與 FLAC 播放、B站
   Hi-Res 影片選軌與人聲、降級提示是否符合帳號狀態。
+
+## 16. Spotify 2026-02 接口變更補修（Premium 誤判）
+
+- Spotify 開發模式變更移除了 /me 的 product（帳號等級）欄位，
+  舊程式把 nil 當免費帳號：設定頁誤標「免費帳號」，且
+  「在 Spotify 播放」會直接被擋下要求 Premium，Premium
+  使用者也用不了。改為只有明確 free/open 才擋，等級未知時
+  直接嘗試控制播放，以 Player 接口實際回應為準；設定頁
+  未知時顯示「已連結（控制播放需 Premium，以 Spotify
+  回應為準）」。
+- 歌單曲數欄位 tracks 已改名 items，parsePlaylist 兩者都試，
+  歌單列表的「N 首」不再消失。
+- 環境無 Xcode，未編譯驗證，以 GitHub Actions 為準。
