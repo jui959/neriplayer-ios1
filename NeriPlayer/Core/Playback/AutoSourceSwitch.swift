@@ -69,7 +69,41 @@ enum AutoSourceSwitch {
             score += 25
         }
         score += durationSimilarityScore(originalDurationMs: track.durationMs ?? 0, candidateDurationSec: durationSec)
+        // 伴奏/纯音乐版标题与歌手、时长往往和原曲完全一致，裸评分反而最高，
+        // 是换源后「只有音乐没有歌声」的主因之一：重扣分使其低于接受阈值。
+        score += accompanimentPenalty(candidateText: "\(title) \(author)", originalTitle: track.name)
         return score
+    }
+
+    /// 无人声版本关键词（简繁/英日韩常见写法）。命中即重扣分；
+    /// 原曲标题本身含相同关键词（如原曲就是伴奏/纯音乐）時不扣分。
+    private static let accompanimentKeywords = [
+        "伴奏", "纯音乐", "純音樂", "无人声", "無人聲", "去人声", "去人聲",
+        "消音版", "背景音乐", "背景音樂", "伴奏带", "伴奏帶", "卡拉ok", "卡拉OK",
+        "instrumental", "offvocal", "karaoke", "minusone", "backingtrack",
+        "カラオケ", "노래방", "mr版", "inst版", "铃声版", "鈴聲版", "八音盒", "音乐盒", "音樂盒"
+    ]
+    /// 需以完整 token 命中才算的短关键词，避免 instant / bgm 误伤正常标题。
+    private static let accompanimentTokens: Set<String> = ["ktv", "bgm", "inst", "mr"]
+
+    /// 候选标题含无人声关键词且原曲不含时回传 -80，否则 0。
+    /// 供 B 站换源、网易云/Spotify 匹配、本地兜底共用。
+    static func accompanimentPenalty(candidateText: String, originalTitle: String) -> Int {
+        let candidateCompact = compactText(candidateText)
+        let originalCompact = compactText(originalTitle)
+        for keyword in accompanimentKeywords {
+            let key = compactText(keyword)
+            if candidateCompact.contains(key), !originalCompact.contains(key) {
+                return -80
+            }
+        }
+        let candidateTokens = Set(normalizeText(candidateText).split(separator: " ").map(String.init))
+        let originalTokens = Set(normalizeText(originalTitle).split(separator: " ").map(String.init))
+        if !candidateTokens.intersection(accompanimentTokens)
+            .subtracting(originalTokens).isEmpty {
+            return -80
+        }
+        return 0
     }
 
     private static func durationSimilarityScore(originalDurationMs: Int, candidateDurationSec: Int) -> Int {
@@ -182,6 +216,9 @@ enum AutoSourceSwitch {
             if abs(localDuration - targetDuration) > localDurationToleranceMs { return false }
             let localTitle = compactText(candidate.name)
             guard !localTitle.isEmpty else { return false }
+            // 本地伴奏/纯音乐文件不能冒充原曲兜底（原曲本身是伴奏除外）
+            guard accompanimentPenalty(candidateText: candidate.name,
+                                       originalTitle: track.name) == 0 else { return false }
             let titleOK = localTitle == targetTitle || localTitle.contains(targetTitle)
             guard titleOK else { return false }
             if targetArtist.isEmpty { return true }

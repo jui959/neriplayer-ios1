@@ -344,3 +344,31 @@ CarPlay/小組件/Live Activity/DLNA/Subsonic/雲盤/評論需實機實測。
 - 一起聽不受影響：只動自己的帳號，不送房間同步訊息。
   環境無 Xcode，未編譯驗證，以 GitHub Actions 為準；
   跨來源匹配準確度需實機實測。
+
+## 14. 修「有時候只有音樂沒有歌聲」
+
+排查結論：播放鏈本身是純 AVPlayer——無 MTAudioProcessingTap、無
+AVAudioMix、無聲道/單聲道混音處理，不存在左右聲道反相抵消置中人聲；
+EQ 的 AVAudioUnitEQ 節點從未 attach 到任何引擎（死代碼，預設關閉、
+增益全 0），也不影響輸出。通話降音量/睡眠淡出只改整體音量。
+因此人聲消失來自「選到的串流/音軌本身無人聲」，逐一修：
+
+- B 站 DASH 音軌選擇：不再只按帶寬選最高。標準立體聲 AAC
+  （id 30280/30232/30216、codecs mp4a）優先；Dolby 全景聲
+  （30250、ec-3）/ Hi-Res（30251、fLaC）等多聲道音軌只作兜底，
+  避免多聲道 m4s 下混時中置人聲被壓掉。
+- 多音軌資產（整段 mp4 含原聲＋伴奏/解說雙音軌）：AudioEngine
+  明確以 AVMediaSelection 選原聲/預設音軌，避開伴奏、解說、
+  描述音軌，不再依賴 AVPlayer 自動選擇；單音軌不受影響。
+- YouTube 多音軌：adaptiveFormats 優先 audioTrack.isDefault 的
+  原聲軌，配音軌次之、描述音軌最後，不再只按碼率選。
+- 匹配評分加無人聲懲罰（-80）：B 站換源候選/分 P、Spotify 換源
+  的 B 站匹配、網易雲匹配（換源/歌詞/愛心同步）、Spotify 愛心
+  匹配、本地兜底，標題含伴奏/纯音乐/无人声/instrumental/
+  off vocal/karaoke/KTV/BGM 等關鍵字重扣分（原曲本身含相同
+  關鍵字時不扣）。伴奏版標題/歌手/時長與原曲一致，裸評分反而
+  最高，是換源選錯的主因之一。
+- 移除死 EQ 節點並註明：EQ 未接入播放鏈，設定頁只保存參數；
+  日後以 MTAudioProcessingTap 接入前須先驗證聲道處理正確。
+- 環境無 Xcode，未編譯驗證，以 GitHub Actions 為準；需實機
+  回歸：原本無人聲的歌曲、B 站換源、YouTube 播放、多音軌影片。

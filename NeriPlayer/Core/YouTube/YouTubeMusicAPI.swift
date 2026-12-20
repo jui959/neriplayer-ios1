@@ -493,10 +493,12 @@ final class YouTubeMusicAPI: ObservableObject {
     }
 
     /// 从 player 响应中提取可播放音频地址：优先 audio/mp4（AVPlayer 原生支持），按码率降序。
+    /// 多音軌影片（原聲/配音/描述音軌）必須優先選 audioTrack.isDefault 的原聲軌：
+    /// 只按碼率選可能選到非原聲軌，聽起來像只有音樂/旁白、沒有原唱人聲。
     nonisolated static func extractAudioURL(from json: [String: Any]) -> (url: String, mime: String)? {
         guard let streaming = json["streamingData"] as? [String: Any],
               let formats = streaming["adaptiveFormats"] as? [[String: Any]] else { return nil }
-        var candidates: [(url: String, bitrate: Int, mime: String)] = []
+        var candidates: [(url: String, bitrate: Int, mime: String, trackRank: Int)] = []
         for format in formats {
             let mime = (format["mimeType"] as? String ?? "").lowercased()
             guard mime.hasPrefix("audio/") else { continue }
@@ -514,10 +516,24 @@ final class YouTubeMusicAPI: ObservableObject {
             }
             guard !urlStr.isEmpty, urlStr.hasPrefix("http") else { continue }
             let bitrate = (format["bitrate"] as? NSNumber)?.intValue ?? 0
-            candidates.append((urlStr, bitrate, mime))
+            // 音軌優先級：原聲（isDefault）> 無 audioTrack 欄位（單音軌）> 其他配音軌
+            // > 描述音軌（audio description，只有旁白）
+            var trackRank = 1
+            if let audioTrack = format["audioTrack"] as? [String: Any] {
+                let displayName = (audioTrack["displayName"] as? String ?? "").lowercased()
+                if displayName.contains("descriptive") || displayName.contains("audio description") {
+                    trackRank = 3
+                } else if (audioTrack["isDefault"] as? Bool) == true {
+                    trackRank = 0
+                } else {
+                    trackRank = 2
+                }
+            }
+            candidates.append((urlStr, bitrate, mime, trackRank))
         }
         guard !candidates.isEmpty else { return nil }
         candidates.sort { a, b in
+            if a.trackRank != b.trackRank { return a.trackRank < b.trackRank }
             let am = a.mime.contains("mp4"), bm = b.mime.contains("mp4")
             if am != bm { return am }
             return a.bitrate > b.bitrate

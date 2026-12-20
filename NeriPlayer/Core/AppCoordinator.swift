@@ -1178,6 +1178,8 @@ final class AppCoordinator: ObservableObject {
                 let artistHit = Self.artistMatches(originArtist: origin.artist,
                                                    candidateArtists: item.artists)
                 if artistHit { score += 30 }
+                score += AutoSourceSwitch.accompanimentPenalty(candidateText: item.name,
+                                                              originalTitle: origin.name)
                 var durationDiffSec: Int?
                 if let durationMs = origin.durationMs, let itemDuration = item.durationMs {
                     let diffSec = abs(durationMs - itemDuration) / 1000
@@ -2633,6 +2635,8 @@ final class AppCoordinator: ObservableObject {
             let songArtists = Self.normalizeForMatch(song.artistText)
             let targetArtist = Self.normalizeForMatch(firstArtist)
             if !targetArtist.isEmpty, songArtists.contains(targetArtist) { score += 30 }
+            score += AutoSourceSwitch.accompanimentPenalty(candidateText: song.name,
+                                                          originalTitle: name)
             if let durationMs, let songDuration = song.durationMs {
                 let diffSec = abs(durationMs - songDuration) / 1000
                 if diffSec <= 3 { score += 20 }
@@ -2657,6 +2661,8 @@ final class AppCoordinator: ObservableObject {
             || Self.normalizeForMatch(video.author).contains(Self.normalizeForMatch(first)) {
             score += 25
         }
+        score += AutoSourceSwitch.accompanimentPenalty(candidateText: video.name,
+                                                      originalTitle: item.name)
         if let durationMs = item.durationMs, let sec = video.durationSeconds {
             let diff = abs(durationMs / 1000 - sec)
             if diff <= 5 { score += 25 }

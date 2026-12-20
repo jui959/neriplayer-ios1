@@ -4,8 +4,9 @@ import CallKit
 import Combine
 
 /// Playback engine wrapping AVPlayer. No USB exclusive / bit-perfect (removed for iOS).
-/// Supports standard playback, 10-band EQ via AVAudioUnitEQ, background audio, and
-/// exposes current position for the listen-together sync layer.
+/// 播放鏈是純 AVPlayer：無 MTAudioProcessingTap、無 AVAudioMix、無聲道處理，
+/// 因此不會有左右聲道反相抵消置中人聲的問題。EQ 尚未接入播放鏈（見下方 EQ 段），
+/// 預設關閉且不影響輸出。
 @MainActor
 final class AudioEngine: NSObject, ObservableObject {
 
@@ -38,7 +39,6 @@ final class AudioEngine: NSObject, ObservableObject {
     private var statusObserver: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var cancellables = Set<AnyCancellable>()
-    private var eqNode: AVAudioUnitEQ?
 
     /// Called when a track ends naturally, so the coordinator can advance the queue.
     var onTrackEnded: (() -> Void)?
@@ -73,7 +73,6 @@ final class AudioEngine: NSObject, ObservableObject {
         } catch {
             print("AudioSession setup failed: \(error)")
         }
-        setupEQ()
         setupCallDucking()
     }
 
@@ -165,30 +164,15 @@ final class AudioEngine: NSObject, ObservableObject {
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
     }
 
-    // MARK: - EQ
-    private let eqFrequencies: [Float] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
-
-    private func setupEQ() {
-        let eq = AVAudioUnitEQ(numberOfBands: 10)
-        for (i, band) in eq.bands.enumerated() {
-            band.filterType = .parametric
-            band.frequency = eqFrequencies[i]
-            band.bandwidth = 1.0
-            band.gain = 0
-            band.bypass = true
-        }
-        eq.globalGain = 0
-        eq.bypass = true
-        eqNode = eq
-    }
-
+    // MARK: - EQ（尚未接入播放鏈）
+    /// 注意：先前版本建立了一個 AVAudioUnitEQ 但從未 attach 到任何 AVAudioEngine，
+    /// AVPlayer 也不經過它，所以 EQ 一直是死代碼、不影響輸出（也不會壓掉人聲）。
+    /// 已移除該節點避免誤判；eqEnabled 預設關閉、eqBands 預設全 0（平坦），
+    /// 設定頁只保存參數。日後若要用 MTAudioProcessingTap 接入，必須先驗證
+    /// tap 的聲道數/取樣格式處理正確（處理錯誤會造成聲道抵消、只剩伴奏），
+    /// 驗證前不要啟用。
     private func applyEQ() {
-        guard let eqNode else { return }
-        for (i, band) in eqNode.bands.enumerated() {
-            band.gain = eqBands[i]
-            band.bypass = !eqEnabled
-        }
-        eqNode.bypass = !eqEnabled
+        // 未接入播放鏈：不做任何音訊處理。
     }
 
     func setEQEnabled(_ enabled: Bool) {
@@ -226,6 +210,7 @@ final class AudioEngine: NSObject, ObservableObject {
         self.currentTime = 0
 
         installObservers(on: player, item: item)
+        Self.selectPreferredAudioTrack(on: item)
         if autoplay {
             player.play()
             isPlaying = true
@@ -271,6 +256,32 @@ final class AudioEngine: NSObject, ObservableObject {
             "AVURLAssetOutOfBandMIMETypeKey": "video/mp4"
         ])
         return AVPlayerItem(asset: asset)
+    }
+
+    /// 多音軌資產（例如整段 mp4 含原聲＋伴奏/解說雙音軌）明確選原聲音軌，
+    /// 不要依賴 AVPlayer 自動選擇——自動選擇可能落到伴奏/描述音軌，
+    /// 表現為「只有音樂沒有歌聲」。單音軌資產直接跳過，不影響正常播放。
+    private static func selectPreferredAudioTrack(on item: AVPlayerItem) {
+        Task { @MainActor in
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
+                  group.options.count > 1 else { return }
+            func penalty(_ option: AVMediaSelectionOption) -> Int {
+                let name = option.displayName.lowercased()
+                let bad = ["伴奏", "纯音乐", "純音樂", "无人声", "無人聲", "instrumental",
+                           "karaoke", "off vocal", "commentary", "descriptive",
+                           "audio description", "解说", "解說", "旁白"]
+                return bad.contains(where: { name.contains($0) }) ? 100 : 0
+            }
+            let ranked = group.options.sorted { a, b in
+                let pa = penalty(a), pb = penalty(b)
+                if pa != pb { return pa < pb }
+                // 同分時優先資產標記的預設（原聲）音軌
+                return a == group.defaultOption && b != group.defaultOption
+            }
+            guard let best = ranked.first,
+                  item.currentMediaSelection.selectedMediaOption(in: group) != best else { return }
+            item.select(best, in: group)
+        }
     }
 
     private func cleanupPlayerObservers() {

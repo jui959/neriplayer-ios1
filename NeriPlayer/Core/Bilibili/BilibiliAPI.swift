@@ -116,7 +116,11 @@ final class BilibiliAPI: ObservableObject {
         ]
     }
 
-    /// 提取 DASH 音频流（dash.audio → dolby.audio → flac.audio），按带宽从高到低，返回主地址 + 备份地址。
+    /// 提取 DASH 音频流（dash.audio → dolby.audio → flac.audio），返回主地址 + 备份地址。
+    /// 排序：標準立體聲 AAC（id 30280/30232/30216、codecs mp4a）優先、帶寬高者優先；
+    /// Dolby 全景聲（30250、ec-3）/ Hi-Res（30251、fLaC）等多聲道音軌只作兜底——
+    /// 多聲道 m4s 在 AVPlayer 下混到立體聲時，置中的人聲（中置聲道）可能被壓掉甚至消失，
+    /// 表現為「只有音樂沒有歌聲」，故不能只按帶寬選最高的那條。
     static func extractAudioURLs(_ data: [String: Any]) -> [String] {
         guard let dash = data["dash"] as? [String: Any] else { return [] }
         var tracks = dash["audio"] as? [[String: Any]] ?? []
@@ -128,7 +132,15 @@ final class BilibiliAPI: ObservableObject {
            let audio = flac["audio"] as? [String: Any] {
             tracks = [audio]
         }
+        func isStandardStereoAAC(_ track: [String: Any]) -> Bool {
+            let id = (track["id"] as? NSNumber)?.intValue ?? 0
+            if [30280, 30232, 30216].contains(id) { return true }
+            let codecs = (track["codecs"] as? String ?? "").lowercased()
+            return codecs.hasPrefix("mp4a") && ![30250, 30251].contains(id)
+        }
         let sorted = tracks.sorted { a, b in
+            let sa = isStandardStereoAAC(a), sb = isStandardStereoAAC(b)
+            if sa != sb { return sa }
             let ba = (a["bandwidth"] as? NSNumber)?.int64Value ?? 0
             let bb = (b["bandwidth"] as? NSNumber)?.int64Value ?? 0
             return ba > bb
