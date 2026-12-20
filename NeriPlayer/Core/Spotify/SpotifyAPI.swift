@@ -415,6 +415,9 @@ final class SpotifyAPI: ObservableObject {
             if status == 404 && (reason == "NO_ACTIVE_DEVICE" || message.localizedCaseInsensitiveContains("device")) {
                 throw SpotifyError(kind: .noDevice)
             }
+            if status == 403 {
+                throw SpotifyError(kind: .api(status, "Spotify 開發模式限制：官方編輯歌單等內容無法讀取，請改開自己建立的歌單或用搜尋"))
+            }
             if status == 401 {
                 isConnected = false
                 throw SpotifyError(kind: .notConnected)
@@ -448,11 +451,11 @@ final class SpotifyAPI: ObservableObject {
         isConnected = true
     }
 
-    func searchTracks(keyword: String, limit: Int = 30) async throws -> [SpotifyTrackItem] {
+    func searchTracks(keyword: String, limit: Int = 10) async throws -> [SpotifyTrackItem] {
         let (json, _) = try await apiRequest(path: "/search", query: [
             URLQueryItem(name: "q", value: keyword),
             URLQueryItem(name: "type", value: "track"),
-            URLQueryItem(name: "limit", value: String(min(max(limit, 1), 50)))
+            URLQueryItem(name: "limit", value: String(min(max(limit, 1), 10)))
         ])
         let items = ((json["tracks"] as? [String: Any])?["items"] as? [[String: Any]]) ?? []
         return items.compactMap { Self.parseTrack($0) }
