@@ -81,7 +81,7 @@ final class LocalLibrary: ObservableObject {
             for format in formats {
                 let items = (try? await asset.loadMetadata(for: format)) ?? []
                 for item in items {
-                    let keyText = String(describing: item.key ?? "").lowercased()
+                    let keyText = (item.key.map { String(describing: $0) } ?? "").lowercased()
                     let idText = item.identifier?.rawValue.lowercased() ?? ""
                     guard keyText.contains("lyric") || keyText.contains("uslt")
                             || idText.contains("lyric") else { continue }
