@@ -464,7 +464,7 @@ final class SpotifyAPI: ObservableObject {
     func myPlaylists() async throws -> [SpotifyPlaylistItem] {
         var result: [SpotifyPlaylistItem] = []
         var offset = 0
-        for _ in 0..<4 {  // 最多 200 個歌單
+        while true {  // 分頁抓完為止，無上限
             let (json, _) = try await apiRequest(path: "/me/playlists", query: [
                 URLQueryItem(name: "limit", value: "50"),
                 URLQueryItem(name: "offset", value: String(offset))
@@ -493,7 +493,7 @@ final class SpotifyAPI: ObservableObject {
     private func playlistTracksPage(playlistId: String, endpoint: String) async throws -> [SpotifyTrackItem] {
         var result: [SpotifyTrackItem] = []
         var offset = 0
-        for _ in 0..<10 {  // 每頁 50 首，最多 500 首
+        while true {  // 每頁 50 首，分頁抓完為止，無上限
             let (json, _) = try await apiRequest(path: "/playlists/\(playlistId)/\(endpoint)", query: [
                 URLQueryItem(name: "limit", value: "50"),
                 URLQueryItem(name: "offset", value: String(offset)),
@@ -517,7 +517,7 @@ final class SpotifyAPI: ObservableObject {
     func savedTracks() async throws -> [SpotifyTrackItem] {
         var result: [SpotifyTrackItem] = []
         var offset = 0
-        for _ in 0..<4 {  // 最多 200 首收藏
+        while true {  // 分頁抓完為止，無上限
             let (json, _) = try await apiRequest(path: "/me/tracks", query: [
                 URLQueryItem(name: "limit", value: "50"),
                 URLQueryItem(name: "offset", value: String(offset))
