@@ -4,7 +4,7 @@ import SwiftUI
 
 struct DLNASettingsSection: View {
     @EnvironmentObject var app: AppCoordinator
-    @ObservedObject private var caster = DLNACaster.shared
+    @StateObject private var caster = DLNACaster.shared
 
     var body: some View {
         Section("DLNA 投送") {
@@ -29,7 +29,7 @@ struct DLNASettingsSection: View {
 
 struct DLNACastView: View {
     @EnvironmentObject var app: AppCoordinator
-    @ObservedObject private var caster = DLNACaster.shared
+    @StateObject private var caster = DLNACaster.shared
     @State private var seekValue: Double = 0
     @State private var isSeeking = false
 
