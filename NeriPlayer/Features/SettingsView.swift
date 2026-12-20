@@ -48,6 +48,18 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
+                // MARK: 愛心跨來源同步
+                Section("愛心同步") {
+                    Toggle(isOn: Binding(
+                        get: { app.crossSourceLikeSyncEnabled },
+                        set: { app.crossSourceLikeSyncEnabled = $0 }
+                    )) {
+                        Label("愛心跨來源同步", systemImage: "heart.fill")
+                    }
+                    Text("開啟時按愛心除了原來源帳號，也會自動以歌名+歌手匹配同一首歌，同步到另一個已連結帳號：播網易雲版也會加入 Spotify「已按讚的歌曲」，播 Spotify 版也會加入網易雲「我喜歡的音樂」；B站/YouTube/本地/Subsonic 歌曲兩個帳號都會匹配。匹配不到或信心不足不會亂加。關閉則只同步原來源帳號。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
                 // MARK: 网易云账号
                 Section("网易云账号") {
                     if app.netease.isLoggedIn {

@@ -45,6 +45,19 @@ final class AppCoordinator: ObservableObject {
     /// 換源播放的原曲映射：顯示曲目 key（channelId:audioId）→ 原曲（Spotify）。
     /// 愛心狀態/收藏/同步一律以原曲為準，不因換源變成另一首。
     private var likedOriginByKey: [String: Track] = [:]
+    /// 愛心跨來源同步：按愛心時除了原來源帳號，也自動匹配同一首歌
+    /// 同步到另一個已連結帳號（網易雲 ↔ Spotify）。預設開啟，
+    /// 設定頁可關閉回到只同步原來源。
+    @Published var crossSourceLikeSyncEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(crossSourceLikeSyncEnabled, forKey: "like_cross_source_sync") }
+    }
+    /// 跨來源匹配快取："<channelId>:<audioId>-><targetChannelId>" → 對應來源
+    /// track id（UserDefaults JSON 持久化），避免每次按愛心都重搜。
+    /// 只快取成功匹配；找不到不快取，之後曲庫上架了還能再試。
+    private var likeMatchCache: [String: String] = [:]
+    /// 愛心同步世代計數：快速連點時只讓最後一次同步更新提示文字，
+    /// 避免舊的非同步結果蓋掉新狀態。
+    private var likeSyncGeneration = 0
     /// 网易云无完整音源时自动切换 B 站音源（对齐原版 neteaseAutoSourceSwitchEnabled）
     @Published var autoBiliSourceEnabled: Bool = true {
         didSet { UserDefaults.standard.set(autoBiliSourceEnabled, forKey: "netease_auto_bili_source") }
@@ -147,6 +160,13 @@ final class AppCoordinator: ObservableObject {
         }
         if UserDefaults.standard.object(forKey: "netease_auto_local_source") != nil {
             autoLocalSourceEnabled = UserDefaults.standard.bool(forKey: "netease_auto_local_source")
+        }
+        if UserDefaults.standard.object(forKey: "like_cross_source_sync") != nil {
+            crossSourceLikeSyncEnabled = UserDefaults.standard.bool(forKey: "like_cross_source_sync")
+        }
+        if let data = UserDefaults.standard.data(forKey: "like_match_cache"),
+           let cache = try? JSONDecoder().decode([String: String].self, from: data) {
+            likeMatchCache = cache
         }
         // 把子对象的变更转发给 AppCoordinator，保证观察 app 的视图能随一起听/账号状态刷新
         ltw.objectWillChange.sink { [weak self] _ in
@@ -897,9 +917,12 @@ final class AppCoordinator: ObservableObject {
     // MARK: - 我喜歡的歌單（愛心收藏）
     //
     // 本地收藏一定存（UserDefaults，重開 App 還在，媒體庫可見可播）；
-    // 來源支援時再同步：網易雲 /radio/like、Spotify PUT/DELETE /me/tracks。
-    // 同步失敗只提示，不影響本地收藏。一起聽房間內點愛心只影響自己的
-    // 收藏，不送任何同步訊息給房間。換源播放以原曲（Spotify）為準。
+    // 帳號同步：網易雲 /radio/like、Spotify PUT/DELETE /me/tracks。
+    // 跨來源同步開啟時（預設），非原來源的已連結帳號也會以歌名+歌手
+    // 搜尋匹配同一首歌後同步（播網易雲版按愛心也會進 Spotify 最愛，
+    // 反之亦然）；匹配不到不亂加。同步失敗只提示，不影響本地收藏。
+    // 一起聽房間內點愛心只影響自己的收藏，不送任何同步訊息給房間。
+    // 換源播放以原曲（Spotify）為準。
 
     private func favoriteKey(_ track: Track) -> String {
         "\(track.channelId):\(track.audioId)"
@@ -983,54 +1006,220 @@ final class AppCoordinator: ObservableObject {
         return "本地收藏已更新，但\(action)失敗：\(error.localizedDescription)"
     }
 
-    /// 同步到來源帳號；失敗只提示，本地收藏不受影響。
-    /// 提示會講清楚同步到哪個帳號：只有 Spotify 來源歌曲才會進
-    /// Spotify「已按讚的歌曲」，網易雲歌曲同步到網易雲，其他來源只存本機。
+    /// 單一帳號的愛心同步結果，用來組合成一句講清楚去向的提示。
+    private enum LikeSyncOutcome {
+        case synced(label: String)
+        case notFound(label: String)
+        case failed(message: String)
+    }
+
+    /// 同步到已連結帳號；失敗只提示，本地收藏不受影響。
+    /// - 原來源帳號照舊直接同步（網易雲歌→網易雲、Spotify 歌→Spotify）。
+    /// - 跨來源同步開啟時，另一個已連結帳號也會以歌名+歌手搜尋匹配
+    ///   同一首歌後同步（B站/YouTube/本地/Subsonic 歌曲兩個帳號都匹配）。
+    /// - 未連結的帳號完全不提，不每次騷擾；兩個都未連結時只顯示本機收藏。
+    /// 一起聽不受影響：這裡只動自己的帳號，不送任何房間同步訊息。
     private func syncLikeToSource(origin: Track, liked: Bool) {
-        switch origin.channelId {
-        case SourceRegistry.neteaseId:
-            guard netease.isLoggedIn else {
-                statusMessage = liked
-                    ? "已加入我喜歡（本機）；這首是網易雲歌曲，登入網易雲後可同步到網易雲「我喜歡的音樂」，不會加入 Spotify"
-                    : "已從我喜歡移除（本機）；這首是網易雲歌曲，不會影響 Spotify"
-                return
+        let crossEnabled = crossSourceLikeSyncEnabled
+        let syncNetease = netease.isLoggedIn
+            && (origin.channelId == SourceRegistry.neteaseId || crossEnabled)
+        let syncSpotify = spotify.isConnected
+            && (origin.channelId == SourceRegistry.spotifyId || crossEnabled)
+
+        guard syncNetease || syncSpotify else {
+            // 沒有可同步的帳號（未連結，或跨來源同步關閉且非原來源）：
+            // 只講本機結果，不提示去登入/連結。
+            statusMessage = liked ? "已加入我喜歡的歌單（本機）" : "已從我喜歡的歌單移除（本機）"
+            return
+        }
+
+        likeSyncGeneration += 1
+        let generation = likeSyncGeneration
+        Task { [weak self] in
+            guard let self else { return }
+            var outcomes: [LikeSyncOutcome] = []
+            if syncNetease {
+                outcomes.append(await syncLikeToNetease(origin: origin, liked: liked))
             }
-            Task { [weak self] in
-                guard let self else { return }
-                do {
-                    try await netease.setLiked(songId: origin.audioId, like: liked)
-                    statusMessage = liked
-                        ? "已同步到網易雲「我喜歡的音樂」"
-                        : "已從網易雲「我喜歡的音樂」移除"
-                } catch {
-                    statusMessage = "本地收藏已更新，但同步到網易雲失敗：\(error.localizedDescription)"
+            if syncSpotify {
+                outcomes.append(await syncLikeToSpotify(origin: origin, liked: liked))
+            }
+            guard generation == likeSyncGeneration else { return }
+            statusMessage = Self.likeSyncMessage(outcomes: outcomes, liked: liked)
+        }
+    }
+
+    /// 把各帳號結果組合成一句提示，講清楚同步到哪些帳號。
+    private static func likeSyncMessage(outcomes: [LikeSyncOutcome], liked: Bool) -> String {
+        var synced: [String] = []
+        var notes: [String] = []
+        for outcome in outcomes {
+            switch outcome {
+            case .synced(let label):
+                synced.append(label)
+            case .notFound(let label):
+                notes.append("\(label)找不到對應歌曲，未同步")
+            case .failed(let message):
+                notes.append(message)
+            }
+        }
+        var parts: [String] = []
+        if !synced.isEmpty {
+            parts.append(liked
+                ? "已同步到\(synced.joined(separator: "＋"))"
+                : "已從\(synced.joined(separator: "＋"))移除")
+        } else {
+            parts.append(liked ? "已加入我喜歡（本機）" : "已從我喜歡移除（本機）")
+        }
+        parts.append(contentsOf: notes)
+        return parts.joined(separator: "；")
+    }
+
+    /// 同步到網易雲「我喜歡的音樂」：原曲直接用 id，非網易雲歌曲先匹配。
+    private func syncLikeToNetease(origin: Track, liked: Bool) async -> LikeSyncOutcome {
+        let label = "網易雲「我喜歡的音樂」"
+        let songId: String
+        if origin.channelId == SourceRegistry.neteaseId {
+            songId = origin.audioId
+        } else if let matched = await matchedNeteaseSongId(for: origin) {
+            songId = matched
+        } else {
+            return .notFound(label: "網易雲")
+        }
+        do {
+            try await netease.setLiked(songId: songId, like: liked)
+            return .synced(label: label)
+        } catch {
+            return .failed(message: "同步到網易雲失敗：\(error.localizedDescription)")
+        }
+    }
+
+    /// 同步到 Spotify「已按讚的歌曲」：原曲直接用 id，非 Spotify 歌曲先匹配。
+    private func syncLikeToSpotify(origin: Track, liked: Bool) async -> LikeSyncOutcome {
+        let label = "Spotify「已按讚的歌曲」"
+        let trackId: String
+        if origin.channelId == SourceRegistry.spotifyId {
+            trackId = origin.audioId
+        } else if let matched = await matchedSpotifyTrackId(for: origin) {
+            trackId = matched
+        } else {
+            return .notFound(label: "Spotify")
+        }
+        do {
+            try await spotify.setSavedTrack(id: trackId, saved: liked)
+            return .synced(label: label)
+        } catch {
+            if let spotifyError = error as? SpotifyError, spotifyError.isForbidden {
+                let detail = spotifyError.apiMessage ?? "Forbidden"
+                return .failed(message: "同步到 Spotify 失敗（HTTP 403：\(detail)），權限不足，請到設定頁重新授權 Spotify")
+            }
+            return .failed(message: "同步到 Spotify 失敗：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 跨來源匹配（歌名+歌手搜尋，評分門檻比照換源匹配）
+
+    private func persistLikeMatchCache() {
+        if let data = try? JSONEncoder().encode(likeMatchCache) {
+            UserDefaults.standard.set(data, forKey: "like_match_cache")
+        }
+    }
+
+    /// 記錄成功匹配，並順手寫入反向映射：之後播另一來源版本按愛心
+    /// 也能直接命中快取，不必重搜。
+    private func recordLikeMatch(origin: Track, targetChannelId: String, targetId: String) {
+        likeMatchCache["\(favoriteKey(origin))->\(targetChannelId)"] = targetId
+        if origin.channelId == SourceRegistry.spotifyId
+            || origin.channelId == SourceRegistry.neteaseId {
+            likeMatchCache["\(targetChannelId):\(targetId)->\(origin.channelId)"] = origin.audioId
+        }
+        persistLikeMatchCache()
+    }
+
+    /// 非網易雲歌曲 → 網易雲 song id。先查快取，再搜尋匹配
+    /// （沿用換源的 matchNeteaseSong 評分，跨來源同步門檻提高到 70，
+    /// 信心不足回 nil 不亂加）。歌手搜不到時退回只用歌名搜一次
+    /// （B站 UP 主名、本地檔名歌手常與原唱不同）。
+    private func matchedNeteaseSongId(for origin: Track) async -> String? {
+        let cacheKey = "\(favoriteKey(origin))->\(SourceRegistry.neteaseId)"
+        if let cached = likeMatchCache[cacheKey], !cached.isEmpty { return cached }
+        var song = await matchNeteaseSong(name: origin.name, artist: origin.artist,
+                                          durationMs: origin.durationMs, minScore: 70)
+        if song == nil, !origin.artist.trimmingCharacters(in: .whitespaces).isEmpty {
+            song = await matchNeteaseSong(name: origin.name, artist: "",
+                                          durationMs: origin.durationMs, minScore: 70)
+        }
+        guard let song else { return nil }
+        recordLikeMatch(origin: origin, targetChannelId: SourceRegistry.neteaseId,
+                        targetId: song.idString)
+        return song.idString
+    }
+
+    /// 非 Spotify 歌曲 → Spotify track id。先查快取，再以歌名+歌手搜尋
+    /// （search limit 上限 10），評分比照 matchNeteaseSong：歌名全等 60 /
+    /// 包含 40、歌手命中 30、時長接近 20/10、差太多扣 20，門檻 70；
+    /// 另外要求歌手命中或時長差 ≤3 秒，避免同名翻唱被誤加。
+    /// 搜不到時退回只用歌名搜一次。
+    private func matchedSpotifyTrackId(for origin: Track) async -> String? {
+        let cacheKey = "\(favoriteKey(origin))->\(SourceRegistry.spotifyId)"
+        if let cached = likeMatchCache[cacheKey], !cached.isEmpty { return cached }
+        let firstArtist = Self.firstArtistName(origin.artist)
+        var queries = [firstArtist.isEmpty ? origin.name : "\(origin.name) \(firstArtist)"]
+        if !firstArtist.isEmpty { queries.append(origin.name) }
+        for keyword in queries {
+            guard let items = try? await spotify.searchTracks(keyword: keyword, limit: 10),
+                  !items.isEmpty else { continue }
+            let scored = items.map { item -> (item: SpotifyTrackItem, score: Int, artistHit: Bool, durationDiffSec: Int?) in
+                var score = 0
+                let itemName = Self.normalizeForMatch(item.name)
+                let targetName = Self.normalizeForMatch(origin.name)
+                if itemName == targetName { score += 60 }
+                else if itemName.contains(targetName) || targetName.contains(itemName) { score += 40 }
+                let artistHit = Self.artistMatches(originArtist: origin.artist,
+                                                   candidateArtists: item.artists)
+                if artistHit { score += 30 }
+                var durationDiffSec: Int?
+                if let durationMs = origin.durationMs, let itemDuration = item.durationMs {
+                    let diffSec = abs(durationMs - itemDuration) / 1000
+                    durationDiffSec = diffSec
+                    if diffSec <= 3 { score += 20 }
+                    else if diffSec <= 8 { score += 10 }
+                    else if diffSec > 30 { score -= 20 }
                 }
+                return (item, score, artistHit, durationDiffSec)
             }
-        case SourceRegistry.spotifyId:
-            guard spotify.isConnected else {
-                statusMessage = liked
-                    ? "已加入我喜歡（本機）；連結 Spotify 後可同步到 Spotify「已按讚的歌曲」"
-                    : "已從我喜歡移除（本機）；尚未連結 Spotify，未同步移除"
-                return
+            guard let best = scored.max(by: { $0.score < $1.score }),
+                  best.score >= 70,
+                  best.artistHit || (best.durationDiffSec ?? Int.max) <= 3 else {
+                continue
             }
-            Task { [weak self] in
-                guard let self else { return }
-                do {
-                    try await spotify.setSavedTrack(id: origin.audioId, saved: liked)
-                    statusMessage = liked
-                        ? "已同步到 Spotify 已按讚的歌曲"
-                        : "已從 Spotify 已按讚的歌曲移除"
-                } catch {
-                    statusMessage = spotifySyncFailureMessage(
-                        action: liked ? "同步到 Spotify 已按讚的歌曲" : "從 Spotify 已按讚的歌曲移除",
-                        error: error)
-                }
-            }
-        default:
-            // B站 / YouTube / 本地 / Subsonic：只存本地收藏，講清楚不會進 Spotify
-            statusMessage = liked
-                ? "已加入我喜歡（本機）；這首不是 Spotify 歌曲，不會加入 Spotify 已按讚的歌曲"
-                : "已從我喜歡移除（本機）；這首不是 Spotify 歌曲，不會影響 Spotify"
+            recordLikeMatch(origin: origin, targetChannelId: SourceRegistry.spotifyId,
+                            targetId: best.item.id)
+            return best.item.id
+        }
+        return nil
+    }
+
+    /// 歌手欄位取第一位（分隔符比照各來源格式：/ 、 & ， 與 feat.）。
+    private static func firstArtistName(_ artist: String) -> String {
+        let separators = CharacterSet(charactersIn: "/、,&，")
+        let first = artist.components(separatedBy: separators).first ?? artist
+        return first.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// 任一原歌手名與候選歌手名互相包含（正規化後）即算命中。
+    private static func artistMatches(originArtist: String, candidateArtists: [String]) -> Bool {
+        let separators = CharacterSet(charactersIn: "/、,&，")
+        let originNames = originArtist
+            .components(separatedBy: separators)
+            .map { normalizeForMatch($0) }
+            .filter { $0.count >= 2 }
+        guard !originNames.isEmpty else { return false }
+        let candidateNames = candidateArtists
+            .map { normalizeForMatch($0) }
+            .filter { !$0.isEmpty }
+        return originNames.contains { originName in
+            candidateNames.contains { $0.contains(originName) || originName.contains($0) }
         }
     }
 
@@ -2427,11 +2616,11 @@ final class AppCoordinator: ObservableObject {
         return nil
     }
 
-    /// 以歌名+歌手在網易雲找同一首（換源與 Spotify 歌詞共用）。
-    private func matchNeteaseSong(name: String, artist: String, durationMs: Int?) async -> NeteaseSong? {
-        let firstArtist = artist
-            .components(separatedBy: " / ").first?
-            .trimmingCharacters(in: .whitespaces) ?? ""
+    /// 以歌名+歌手在網易雲找同一首（換源、Spotify 歌詞、愛心跨來源同步共用）。
+    /// minScore 預設 50（換源）；愛心同步會加到帳號收藏，門檻提高到 70。
+    private func matchNeteaseSong(name: String, artist: String, durationMs: Int?,
+                                  minScore: Int = 50) async -> NeteaseSong? {
+        let firstArtist = Self.firstArtistName(artist)
         let keyword = firstArtist.isEmpty ? name : "\(name) \(firstArtist)"
         guard let songs = try? await netease.search(keyword: keyword, type: .song, limit: 20),
               !songs.isEmpty else { return nil }
@@ -2452,7 +2641,7 @@ final class AppCoordinator: ObservableObject {
             }
             return (song, score)
         }
-        guard let best = scored.max(by: { $0.score < $1.score }), best.score >= 50 else {
+        guard let best = scored.max(by: { $0.score < $1.score }), best.score >= minScore else {
             return nil
         }
         return best.song
