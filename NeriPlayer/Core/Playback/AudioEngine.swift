@@ -7,7 +7,7 @@ import Combine
 /// Supports standard playback, 10-band EQ via AVAudioUnitEQ, background audio, and
 /// exposes current position for the listen-together sync layer.
 @MainActor
-final class AudioEngine: ObservableObject {
+final class AudioEngine: NSObject, ObservableObject {
 
     @Published private(set) var isPlaying = false
     @Published var currentTime: Double = 0
@@ -63,7 +63,8 @@ final class AudioEngine: ObservableObject {
         volume * (isDucked ? Self.duckFactor : 1)
     }
 
-    init() {
+    override init() {
+        super.init()
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
             try AVAudioSession.sharedInstance().setActive(true)
