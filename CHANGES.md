@@ -154,3 +154,23 @@ push 到 main 後 Actions 會自動編譯未簽名 IPA，再用 AltStore 安裝�
 - 說明：`.duckOthers` 是讓其他 App 降音量，不適用於本 App 被電話
   中斷的情況，故採 CXCallObserver + 中斷通知實作。
 - 誠實註明：環境無 Xcode，未經編譯驗證；已檢查 iOS 16 API 與括號平衡。
+
+## 7. 播放鏈接核驗（2026-12-21）
+
+實際打公開 API 核驗整條播放鏈（搜尋 → 取得播放 URL → 串流 Range 請求）：
+
+- **網易雲**：`cloudsearch/pc` 搜尋正常（200、30 首）；`enhance/player/url/v1`
+  可播歌曲回傳 m4a URL，串流 Range 請求 206 正常；版權/地區受限歌曲回傳
+  空 url + data code 404，程式正確分類為無版權並觸發 B 站自動換源。
+- **Bilibili**：WBI 簽名（nav mixinKey）→ 搜尋 → pagelist → playurl
+  （fnval=272）全通，DASH 音軌 3 條（audio/mp4、m4s）；串流帶
+  Referer+UA 時 Range 請求 206，不帶 headers 回 403——AudioEngine 已正確
+  注入 Referer/Origin/UA/Cookie 並宣告 MP4 MIME。
+- **Spotify**：搜尋 limit 上限 10（2026-02 開發模式變更）已修；
+  本次再修歌單曲目接口：`/playlists/{id}/tracks` 改名為
+  `/playlists/{id}/items`（舊路徑回 403，即使用者看到的官方歌單 403
+  部分原因），limit 由 100 降為 50（避免 400 Invalid limit），
+  先打新接口、失敗退回舊接口，項目欄位相容 track/item。
+  我的歌單（50）、收藏歌曲（50）limit 均在現行上限內。
+- 未能在此驗證（需使用者帳號）：Spotify 登入後搜尋/歌單/遠端播放、
+  網易雲 VIP 歌曲完整音源、B 站大會員音質。

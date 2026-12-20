@@ -478,19 +478,33 @@ final class SpotifyAPI: ObservableObject {
     }
 
     func playlistTracks(playlistId: String) async throws -> [SpotifyTrackItem] {
+        // 2026-02 Spotify 開發模式變更：歌單曲目接口由 /playlists/{id}/tracks
+        // 改名為 /playlists/{id}/items，舊路徑會回 403；且多數列表接口 limit
+        // 上限降為 50（舊值 100 會回 400 Invalid limit，同搜尋 limit 的坑）。
+        // 先打新接口，失敗再退回舊接口；回傳項目同時相容 track / item 兩種欄位名。
+        do {
+            return try await playlistTracksPage(playlistId: playlistId, endpoint: "items")
+        } catch let error as SpotifyError {
+            if case .cancelled = error.kind { throw error }
+            return try await playlistTracksPage(playlistId: playlistId, endpoint: "tracks")
+        }
+    }
+
+    private func playlistTracksPage(playlistId: String, endpoint: String) async throws -> [SpotifyTrackItem] {
         var result: [SpotifyTrackItem] = []
         var offset = 0
-        for _ in 0..<5 {  // 最多 500 首
-            let (json, _) = try await apiRequest(path: "/playlists/\(playlistId)/tracks", query: [
-                URLQueryItem(name: "limit", value: "100"),
+        for _ in 0..<10 {  // 每頁 50 首，最多 500 首
+            let (json, _) = try await apiRequest(path: "/playlists/\(playlistId)/\(endpoint)", query: [
+                URLQueryItem(name: "limit", value: "50"),
                 URLQueryItem(name: "offset", value: String(offset)),
                 URLQueryItem(name: "additional_types", value: "track")
             ])
             let items = (json["items"] as? [[String: Any]]) ?? []
             for item in items {
-                // 歌單項目可能是 null（已下架）或 episode，parseTrack 會擋掉
-                if let trackObj = item["track"] as? [String: Any],
-                   let parsed = Self.parseTrack(trackObj) {
+                // 歌單項目可能是 null（已下架）或 episode，parseTrack 會擋掉；
+                // 新接口欄位名可能是 item，舊接口是 track，兩者都試。
+                let trackObj = (item["track"] as? [String: Any]) ?? (item["item"] as? [String: Any])
+                if let trackObj, let parsed = Self.parseTrack(trackObj) {
                     result.append(parsed)
                 }
             }
