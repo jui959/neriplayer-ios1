@@ -223,6 +223,22 @@ struct SettingsView: View {
                                 .disabled(spotifyBusy)
                             }
                         }
+                        Button {
+                            app.resyncLikedToSpotify()
+                        } label: {
+                            if app.isResyncingLikedToSpotify {
+                                HStack {
+                                    ProgressView()
+                                    Text("同步本地最愛到 Spotify 中…")
+                                }
+                            } else {
+                                Label("重新同步本地最愛到 Spotify（\(app.likedTracks.count) 首）",
+                                      systemImage: "arrow.triangle.2.circlepath")
+                            }
+                        }
+                        .disabled(app.isResyncingLikedToSpotify || app.likedTracks.isEmpty)
+                        Text("之前按過愛心、但當時只存本機沒進 Spotify 的歌，用這個補同步；不要再按一次愛心，那會取消收藏。")
+                            .font(.caption).foregroundStyle(.secondary)
                         Button("登出 Spotify", role: .destructive) {
                             app.spotify.disconnect()
                             app.statusMessage = "已登出 Spotify"

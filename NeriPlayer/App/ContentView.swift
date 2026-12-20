@@ -65,9 +65,16 @@ struct ContentView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .onTapGesture { app.statusMessage = "" }
                     .onAppear {
+                        // 只清掉自己這則提示：同步結果若在 3 秒內取代了
+                        // 「已加入我喜歡」，不能被舊計時器提前清掉看不到。
+                        let shown = app.statusMessage
                         Task {
-                            try? await Task.sleep(nanoseconds: 3_000_000_000)
-                            await MainActor.run { app.statusMessage = "" }
+                            try? await Task.sleep(nanoseconds: 6_000_000_000)
+                            await MainActor.run {
+                                if app.statusMessage == shown {
+                                    app.statusMessage = ""
+                                }
+                            }
                         }
                     }
             }

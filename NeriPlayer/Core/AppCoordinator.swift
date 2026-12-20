@@ -26,6 +26,8 @@ final class AppCoordinator: ObservableObject {
     @Published var recentPlays: [RecentPlay] = []
     /// 「我喜歡的歌單」（本地收藏，UserDefaults 持久化；愛心按鈕加入/移除）
     @Published var likedTracks: [Track] = []
+    /// 「重新同步本地最愛到 Spotify」進行中（設定頁按鈕顯示進度、防重複點）
+    @Published private(set) var isResyncingLikedToSpotify = false
     /// 收藏歌單（本地持久化；網易雲/Spotify 同步到帳號）
     @Published var favoritePlaylists: [FavoritePlaylist] = []
     /// 本地自建歌單（UserDefaults JSON 持久化；媒體庫「我的歌單」）
@@ -1086,6 +1088,51 @@ final class AppCoordinator: ObservableObject {
         }
         parts.append(contentsOf: notes)
         return parts.joined(separator: "；")
+    }
+
+    /// 把本地「我喜歡」全部重新同步到 Spotify「已按讚的歌曲」。
+    /// 解決舊版按過愛心、當時因權限不足/匹配不到只存本機的歌：
+    /// 那些歌愛心已是紅色，再按一次反而是取消收藏，永遠補不進
+    /// Spotify；這個入口不切換收藏狀態，只補同步，結果逐首彙總提示。
+    func resyncLikedToSpotify() {
+        guard spotify.isConnected else {
+            statusMessage = "尚未連結 Spotify，無法同步本地最愛"
+            return
+        }
+        guard !isResyncingLikedToSpotify else { return }
+        var seen = Set<String>()
+        let tracks = likedTracks.filter { seen.insert(favoriteKey($0)).inserted }
+        guard !tracks.isEmpty else {
+            statusMessage = "本地最愛是空的，沒有可同步的歌曲"
+            return
+        }
+        isResyncingLikedToSpotify = true
+        statusMessage = "正在同步本地最愛到 Spotify（\(tracks.count) 首）…"
+        Task { [weak self] in
+            guard let self else { return }
+            var synced = 0
+            var notFound: [String] = []
+            var firstFailure: String?
+            for track in tracks {
+                switch await syncLikeToSpotify(origin: track, liked: true) {
+                case .synced:
+                    synced += 1
+                case .notFound(_, let searchTitle):
+                    notFound.append(searchTitle)
+                case .failed(let message):
+                    if firstFailure == nil { firstFailure = message }
+                }
+            }
+            isResyncingLikedToSpotify = false
+            var parts = ["本地最愛同步 Spotify 完成：成功 \(synced)/\(tracks.count) 首"]
+            if !notFound.isEmpty {
+                parts.append("找不到對應歌曲 \(notFound.count) 首（\(notFound.prefix(3).joined(separator: "、"))）")
+            }
+            if let firstFailure {
+                parts.append(firstFailure)
+            }
+            statusMessage = parts.joined(separator: "；")
+        }
     }
 
     /// 同步到網易雲「我喜歡的音樂」：原曲直接用 id，非網易雲歌曲先匹配。
