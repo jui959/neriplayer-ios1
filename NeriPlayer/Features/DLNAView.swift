@@ -74,17 +74,8 @@ struct DLNACastView: View {
                 }
                 .disabled(caster.isSearching || inRoom)
                 ForEach(Array(caster.devices), id: \.id) { (device: DLNADevice) in
-                    Button {
+                    DLNADeviceRow(device: device, isSelected: caster.selectedDevice?.id == device.id) {
                         caster.selectedDevice = device
-                    } label: {
-                        HStack {
-                            Image(systemName: "hifispeaker.fill")
-                            Text(device.name).foregroundStyle(.primary)
-                            Spacer()
-                            if caster.selectedDevice?.id == device.id {
-                                Image(systemName: "checkmark").foregroundStyle(.accentColor)
-                            }
-                        }
                     }
                 }
             }
@@ -214,6 +205,26 @@ struct DLNACastView: View {
         // 投送成功後暫停本機，避免雙重聲音（房間內已禁用投送，不影響一起聽）
         if caster.isCasting, app.isPlaying {
             app.togglePlay()
+        }
+    }
+}
+
+
+private struct DLNADeviceRow: View {
+    let device: DLNADevice
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: "hifispeaker.fill")
+                Text(device.name).foregroundColor(.primary)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark").foregroundColor(.accentColor)
+                }
+            }
         }
     }
 }
