@@ -594,23 +594,21 @@ final class SpotifyAPI: ObservableObject {
     /// 需要 user-library-modify scope；舊授權沒有此 scope 時會回 403，
     /// 使用者需在設定頁登出後重新登入授權。
     func setSavedTrack(id: String, saved: Bool) async throws {
+        // 2026-02 Spotify 開發模式變更：PUT/DELETE /me/tracks 已移除（回 403），
+        // 改用統一 library 接口，uris 以 Spotify URI 格式傳入。
         try await apiRequest(method: saved ? "PUT" : "DELETE",
-                             path: "/me/tracks",
-                             query: [URLQueryItem(name: "ids", value: id)])
+                             path: "/me/library",
+                             query: [URLQueryItem(name: "uris", value: "spotify:track:\(id)")])
     }
 
     /// 收藏/取消收藏 Spotify 歌單（PUT/DELETE /playlists/{id}/followers）。
     /// 需要 playlist-modify-public/private scope；舊授權沒有時回 403，
     /// 使用者需登出後重新登入授權。
     func setPlaylistFollowed(id: String, followed: Bool) async throws {
-        if followed {
-            try await apiRequest(method: "PUT",
-                                 path: "/playlists/\(id)/followers",
-                                 body: ["public": false])
-        } else {
-            try await apiRequest(method: "DELETE",
-                                 path: "/playlists/\(id)/followers")
-        }
+        // 2026-02 變更：PUT/DELETE /playlists/{id}/followers 已移除，改用 /me/library。
+        try await apiRequest(method: followed ? "PUT" : "DELETE",
+                             path: "/me/library",
+                             query: [URLQueryItem(name: "uris", value: "spotify:playlist:\(id)")])
     }
 
     // MARK: - Web API Player（控制使用者 Spotify 裝置，需 Premium）
