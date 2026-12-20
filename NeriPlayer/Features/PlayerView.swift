@@ -12,6 +12,10 @@ struct PlayerView: View {
     @State private var page = 0
     @State private var dragMs: Double?
     @State private var showQueue = false
+    /// 網易雲評論區 sheet
+    @State private var showComments = false
+    /// 逐字卡拉 OK 歌詞開關（歌詞頁切換，持久化；無逐字資料時自動退回整行高亮）
+    @AppStorage("karaoke_lyrics_enabled") private var karaokeEnabled = true
     /// 全屏播放页下滑收起手势的跟手位移
     @State private var dismissOffset: CGFloat = 0
     @State private var isPullingDown = false
@@ -93,6 +97,9 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showQueue) {
             queueSheet
+        }
+        .sheet(isPresented: $showComments) {
+            CommentsView()
         }
         .alert("新建歌單", isPresented: $showNewPlaylistAlert) {
             TextField("歌單名稱", text: $newPlaylistName)
@@ -183,7 +190,7 @@ struct PlayerView: View {
 
             Spacer(minLength: 0)
 
-            Group {
+            HStack(spacing: 0) {
                 if app.ltw.isInRoom {
                     ZStack(alignment: .topTrailing) {
                         Image(systemName: app.ltw.isController ? "crown.fill" : "person.2.fill")
@@ -196,9 +203,20 @@ struct PlayerView: View {
                             .offset(x: -10, y: 12)
                     }
                     .accessibilityLabel(app.ltw.isConnected ? "一起听已连接" : "一起听重连中")
-                } else {
-                    Color.clear.frame(width: 44, height: 44)
                 }
+
+                // 評論區入口：非網易雲歌曲開啟後顯示不支援提示
+                Button {
+                    showComments = true
+                } label: {
+                    Image(systemName: "text.bubble")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(track == nil)
+                .accessibilityLabel("歌曲評論")
             }
         }
         .padding(.horizontal, 12)
@@ -342,6 +360,18 @@ struct PlayerView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
+                    // 逐字卡拉 OK 開關：有逐字資料時才有感，無資料退回整行高亮
+                    Button {
+                        karaokeEnabled.toggle()
+                    } label: {
+                        Image(systemName: karaokeEnabled ? "mic.fill" : "mic.slash")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(karaokeEnabled ? Color.accentColor : Color.secondary)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(karaokeEnabled ? "關閉逐字卡拉 OK 歌詞" : "開啟逐字卡拉 OK 歌詞")
                     heartButton(size: 20)
                 }
                 .padding(.horizontal, 24)
@@ -364,6 +394,16 @@ struct PlayerView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if karaokeEnabled {
+                KaraokeLyricsView(
+                    lines: app.lyrics,
+                    activeIndex: app.activeLyricIndex,
+                    positionMs: app.positionMs,
+                    isPlaying: app.isPlaying,
+                    playbackRate: app.playbackRate,
+                    onSeek: { ms in app.seek(to: ms) }
+                )
+                .id(track?.stableKey ?? "none")
             } else {
                 LyricsScrollView(
                     lines: app.lyrics,

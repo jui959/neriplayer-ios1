@@ -13,6 +13,8 @@ final class AudioEngine: NSObject, ObservableObject {
     @Published var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var currentTrack: Track?
+    /// 目前實際載入的串流 URL（DLNA 投送用；含憑證的 URL 只在本機記憶體，不持久化不 log）
+    private(set) var currentStreamURL: String?
     /// 使用者設定的音量（0...1）。通話降音量只影響實際輸出（effectiveVolume），
     /// 不覆蓋這個值，通話結束後恢復到使用者原本的音量。
     @Published var volume: Float = 1.0
@@ -206,6 +208,7 @@ final class AudioEngine: NSObject, ObservableObject {
             cleanupPlayerObservers()
             self.player = nil
             self.currentTrack = track
+            self.currentStreamURL = nil
             reportFailure("无效的播放地址")
             return
         }
@@ -218,6 +221,7 @@ final class AudioEngine: NSObject, ObservableObject {
 
         self.player = player
         self.currentTrack = track
+        self.currentStreamURL = url
         self.duration = track.durationSeconds
         self.currentTime = 0
 

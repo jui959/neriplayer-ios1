@@ -110,6 +110,20 @@ struct PlaylistDetailView: View {
                     .onTapGesture {
                         Task { await app.play(songs: d.tracks, startAt: idx) }
                     }
+                    .contextMenu {
+                        Button {
+                            app.playNext(song.track)
+                        } label: {
+                            Label("下一首播放", systemImage: "forward.fill")
+                        }
+                        Button {
+                            app.enqueue(song.track)
+                        } label: {
+                            Label("加入佇列", systemImage: "plus.circle")
+                        }
+                        DownloadMenuButton(track: song.track)
+                            .environmentObject(app)
+                    }
                 }
             }
         }
@@ -179,6 +193,20 @@ struct RankingDetailView: View {
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     Task { await app.play(songs: d.tracks, startAt: idx) }
+                                }
+                                .contextMenu {
+                                    Button {
+                                        app.playNext(song.track)
+                                    } label: {
+                                        Label("下一首播放", systemImage: "forward.fill")
+                                    }
+                                    Button {
+                                        app.enqueue(song.track)
+                                    } label: {
+                                        Label("加入佇列", systemImage: "plus.circle")
+                                    }
+                                    DownloadMenuButton(track: song.track)
+                                        .environmentObject(app)
                                 }
                             }
                         }

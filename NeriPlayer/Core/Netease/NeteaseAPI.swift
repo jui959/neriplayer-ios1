@@ -1015,6 +1015,35 @@ final class NeteaseAPI: ObservableObject {
         return arr.compactMap { parsePlaylist($0) }
     }
 
+    // MARK: - 我的雲盤（對照 upstream getCloudSongsCancellable）
+    /// 分頁取得雲盤歌曲：weapi POST /weapi/v1/cloud/get（offset/limit，需登入）。
+    /// weapi 回非 200（非登入失效）時再試明文 /api/v1/cloud/get，兩者皆失敗才丟錯；
+    /// code 301 一律視為登入失效（NeteaseError.notLoggedIn），由 UI 引導重新登入。
+    /// 解析見 NeteaseCloudParser（對照 upstream NeteaseCloudMapping）。
+    func cloudSongs(offset: Int = 0, limit: Int = 200) async throws -> NeteaseCloudPage {
+        guard isLoggedIn else { throw NeteaseError.notLoggedIn }
+        let safeOffset = max(0, offset)
+        let safeLimit = min(1000, max(1, limit))
+        let params: [String: Any] = [
+            "offset": String(safeOffset),
+            "limit": String(safeLimit),
+            "csrf_token": csrfToken
+        ]
+        do {
+            let (json, _) = try await weapiRaw(path: "/weapi/v1/cloud/get", params: params)
+            return try NeteaseCloudParser.parse(json, offset: safeOffset)
+        } catch let error as NeteaseError {
+            if case .notLoggedIn = error { throw error }
+            // 明文端點備援（部分地區/帳號 weapi 會回非 200）
+            let data = try await apiGet("/api/v1/cloud/get", query: [
+                "offset": String(safeOffset),
+                "limit": String(safeLimit),
+                "timestamp": "\(nowMs())"
+            ])
+            return try NeteaseCloudParser.parse(data, offset: safeOffset)
+        }
+    }
+
     // MARK: - 账号信息
     func fetchAccount() async {
         guard let data = try? await apiGet("/api/w/nuser/account/get", query: [:]) else { return }
@@ -1139,14 +1168,15 @@ final class NeteaseAPI: ObservableObject {
         return (json, http)
     }
 
-    private func apiGet(_ path: String, query: [String: String]) async throws -> [String: Any] {
+    // internal（非 private）：NeteaseComments.swift 的 extension 共用同一傳輸層
+    func apiGet(_ path: String, query: [String: String]) async throws -> [String: Any] {
         let result = try await apiGetRaw(path, query: query)
         return result.0
     }
 
     /// 明文 POST 表单（原版 CryptoMode.API：参数不加密、form-urlencoded），
     /// 歌手详情 / 热门歌曲 / 专辑列表等接口走这条。
-    private func apiPostForm(_ path: String, params: [String: String]) async throws -> [String: Any] {
+    func apiPostForm(_ path: String, params: [String: String]) async throws -> [String: Any] {
         guard let url = URL(string: base + path) else { throw NeteaseError.badResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpMethod = "POST"

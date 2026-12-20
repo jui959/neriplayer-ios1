@@ -64,6 +64,7 @@ struct DiscoverView: View {
                             continueSection
                         }
                         likedCard
+                        SubsonicDiscoverEntry()
                         dailyCard
                         fmCard
                         radarSection

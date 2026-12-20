@@ -95,7 +95,8 @@ final class LocalLibrary: ObservableObject {
         }
         guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else { return [] }
-        let parsed = LyricParser.parseLRC(raw)
+        // 內嵌歌詞可能是 TTML / YRC 逐字或 LRC，統一自動辨識
+        let parsed = LyricParser.parseAuto(raw)
         if !parsed.isEmpty { return parsed }
         return raw.split(separator: "\n").enumerated().compactMap { index, line in
             let t = line.trimmingCharacters(in: .whitespaces)

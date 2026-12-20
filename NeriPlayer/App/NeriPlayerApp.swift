@@ -8,6 +8,10 @@ struct NeriPlayerApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(coordinator)
+                .onAppear {
+                    // CarPlay / Widget / Live Activity / 畫中畫歌詞共用同一個 coordinator
+                    ExternalSurfacesCoordinator.shared.bind(coordinator)
+                }
         }
     }
 }

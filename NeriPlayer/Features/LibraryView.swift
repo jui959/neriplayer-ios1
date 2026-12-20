@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject var app: AppCoordinator
+    @ObservedObject private var downloads = DownloadManager.shared
     @State private var showImporter = false
     @State private var selectedFavoriteNetease: Playlist?
     @State private var selectedFavoriteSpotify: SpotifyPlaylistItem?
@@ -43,6 +44,39 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    NavigationLink {
+                        DownloadsView().environmentObject(app)
+                    } label: {
+                        LibraryEntryRow(
+                            title: "離線下載",
+                            subtitle: downloadsSubtitle,
+                            systemImage: "arrow.down.circle.fill",
+                            color: .green)
+                    }
+                    NavigationLink {
+                        PlayStatsView()
+                    } label: {
+                        LibraryEntryRow(
+                            title: "聽歌報告",
+                            subtitle: "今日 / 本週 / 總計播放統計與排行",
+                            systemImage: "chart.bar.xaxis",
+                            color: .purple)
+                    }
+                    NavigationLink {
+                        NeteaseCloudView().environmentObject(app)
+                    } label: {
+                        LibraryEntryRow(
+                            title: "網易雲雲盤",
+                            subtitle: app.netease.isLoggedIn
+                                ? (app.netease.nickname.map { "\($0) 的雲盤歌曲" }
+                                   ?? "我上傳到網易雲的歌曲")
+                                : "登入網易雲後查看雲盤歌曲",
+                            systemImage: "icloud.fill",
+                            color: .red)
+                    }
+                }
+
                 Section {
                     if app.likedTracks.isEmpty {
                         Text("還沒有喜歡的歌曲，播放時點愛心就會加入這裡")
@@ -100,6 +134,8 @@ struct LibraryView: View {
                                 LocalPlaylistAddMenu(track: track) {
                                     presentPlaylistAlert(.createAndAdd(track))
                                 }
+                                DownloadMenuButton(track: track)
+                                    .environmentObject(app)
                             }
                         }
                         .onDelete { indexSet in
@@ -281,6 +317,8 @@ struct LibraryView: View {
                             LocalPlaylistAddMenu(track: track) {
                                 presentPlaylistAlert(.createAndAdd(track))
                             }
+                            DownloadMenuButton(track: track)
+                                .environmentObject(app)
                         }
                     }
                     .onDelete { indexSet in
@@ -411,6 +449,17 @@ struct LibraryView: View {
         playlistAlert = nil
     }
 
+    private var downloadsSubtitle: String {
+        if downloads.activeJobCount > 0 {
+            return "\(downloads.activeJobCount) 首下載中 · 已下載 \(downloads.downloads.count) 首"
+        }
+        if downloads.downloads.isEmpty {
+            return "下載歌曲，沒網路也能播"
+        }
+        return "已下載 \(downloads.downloads.count) 首 · "
+            + DownloadManager.formatBytes(downloads.totalDownloadedBytes)
+    }
+
     private func openFavorite(_ fav: FavoritePlaylist) {
         if fav.source == SourceRegistry.spotifyId {
             selectedFavoriteSpotify = SpotifyPlaylistItem(
@@ -422,6 +471,30 @@ struct LibraryView: View {
                 playCount: nil, trackCount: fav.trackCount,
                 creatorName: fav.creatorName, desc: nil)
         }
+    }
+}
+
+// MARK: - 音樂庫功能入口列（離線下載 / 聽歌報告 / 網易雲雲盤）
+
+private struct LibraryEntryRow: View {
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.title3)
+                .foregroundStyle(color)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -561,6 +634,8 @@ struct LocalPlaylistDetailView: View {
                                 LocalPlaylistAddMenu(track: track) {
                                     presentDetailAlert(.createAndAdd(track))
                                 }
+                                DownloadMenuButton(track: track)
+                                    .environmentObject(app)
                                 Divider()
                                 Button(role: .destructive) {
                                     app.removeFromLocalPlaylist(track, playlistId: playlistId)

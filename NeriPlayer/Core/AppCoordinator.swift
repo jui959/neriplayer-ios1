@@ -193,6 +193,12 @@ final class AppCoordinator: ObservableObject {
             .sink { [weak self] seconds in
                 guard let self else { return }
                 self.positionMs = Int64(max(0, seconds) * 1000)
+                // 聽歌報告：本地播放統計心跳（個人行為，不進一起聽同步）
+                PlayStatsManager.shared.heartbeat(
+                    track: self.engine.currentTrack,
+                    positionSeconds: seconds,
+                    isPlaying: self.engine.isPlaying,
+                    durationSeconds: self.engine.duration)
                 self.activeLyricIndex = LyricParser.activeIndex(for: self.positionMs, in: self.lyrics)
                 self.reconcilePlaybackRateAndNowPlaying()
             }
@@ -264,6 +270,12 @@ final class AppCoordinator: ObservableObject {
     /// 播放单曲（会切换队列为当前歌曲，除非它已在队列里）
     func playTrack(_ track: Track) async {
         clearSleepLocalPause()
+        // Subsonic 曲目只能在本機播：串流需個人伺服器憑證，成員播不了，
+        // 也不把帶 auth 的 URL 同步進房間。房間內直接擋下並說明。
+        if track.channelId == SourceRegistry.subsonicId, ltw.isInRoom {
+            statusMessage = "Subsonic 自建伺服器歌曲只能在本機播放，一起聽房間內無法播放（成員沒有你的伺服器憑證）；離開房間後再播"
+            return
+        }
         // 一起聽房間內不直接同步 spotify channel 曲目（成員播不了完整版），
         // 改走換源播放，同步換源後可在本機播放的曲目。
         if track.channelId == SourceRegistry.spotifyId, ltw.isInRoom {
@@ -286,6 +298,36 @@ final class AppCoordinator: ObservableObject {
         if ltw.isInRoom, let t = currentTrack {
             ltw.sendSetTrack(track: t, queue: queue, currentIndex: currentIndex, positionMs: 0,
                              shouldPlay: true, repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
+        }
+    }
+
+    /// 離線下載用：以既有 resolve 音源鏈解析可下載串流。
+    /// 只回傳使用者本來就有權播放的完整串流：試聽片段、一起聽共享連結、
+    /// 本地檔案一律拒絕並說明原因（不繞付費牆）。下載本身是個人行為，
+    /// 不送一起聽同步訊息。
+    func resolveDownloadStream(for track: Track) async throws -> DownloadStreamInfo {
+        if track.channelId == SourceRegistry.localId {
+            throw DownloadFailure.message("本地音樂已在本機，不需下載")
+        }
+        // allowDownloadedFile: false —— 已下載時不要把本機檔案當下載來源，
+        // 讓 DownloadManager 以「已下載」擋下重複下載。
+        let result = await resolveStream(for: track, allowDownloadedFile: false)
+        switch result {
+        case .success(let audio):
+            if audio.isPreview {
+                throw DownloadFailure.message("僅有試聽片段，無法下載完整歌曲（需會員/購買的歌曲不提供下載）")
+            }
+            if audio.sourceLabel == "共享音源" {
+                throw DownloadFailure.message("一起聽共享的音源連結不提供下載，請以自己的帳號播放後再下載")
+            }
+            if audio.url.hasPrefix("file:") {
+                throw DownloadFailure.message("已匹配到本地檔案，不需下載")
+            }
+            return DownloadStreamInfo(url: audio.url,
+                                      sourceLabel: audio.sourceLabel,
+                                      isPreview: false)
+        case .failure(let failure):
+            throw DownloadFailure.message(failure.message)
         }
     }
 
@@ -330,7 +372,9 @@ final class AppCoordinator: ObservableObject {
         // 网易云原曲自动换源成功：一起听房主在开启共享音频链接时把实际播放地址随房间状态下发，
         // 听众端解析失败时可直接复用（原版 decorateListenTogetherStreamUrl / audio link fallback）。
         let key = trackKey(track)
-        if track.channelId == SourceRegistry.neteaseId, audio.sourceLabel != nil, !audio.url.isEmpty {
+        // 離線下載的本機檔案 URL 絕不寫進佇列/共享到房間（其他成員播不了 file://）。
+        if track.channelId == SourceRegistry.neteaseId, audio.sourceLabel != nil,
+           !audio.isLocalFile, !audio.url.isEmpty {
             resolvedTrack.streamUrl = audio.url
             resolvedTrack.streamUrls = [audio.url]
             let shareInRoom = ltw.isInRoom && isController && (ltw.roomState?.settings?.shareAudioLinks ?? true)
@@ -348,7 +392,9 @@ final class AppCoordinator: ObservableObject {
         } else {
             activeAutoBiliCandidate[key] = nil
         }
-        if let label = audio.sourceLabel, !label.isEmpty {
+        if audio.isLocalFile {
+            // 離線播放只顯示徽標，不跳「無完整音源已換源」提示。
+        } else if let label = audio.sourceLabel, !label.isEmpty {
             if let title = audio.autoBiliTitle, !title.isEmpty {
                 statusMessage = "网易云无完整音源，已自动切换到 B 站音源：\(title)"
             } else {
@@ -801,6 +847,10 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func insertIntoQueue(_ track: Track, playNext: Bool) {
+        if track.channelId == SourceRegistry.subsonicId, ltw.isInRoom {
+            statusMessage = "Subsonic 自建伺服器歌曲只能在本機播放，一起聽房間內無法加入佇列"
+            return
+        }
         if track.channelId == SourceRegistry.spotifyId {
             // Spotify 曲目先換源成可本機播放曲目再入列（一起聽成員也才能播）
             let item = SpotifyTrackItem(
@@ -853,6 +903,20 @@ final class AppCoordinator: ObservableObject {
 
     private func favoriteKey(_ track: Track) -> String {
         "\(track.channelId):\(track.audioId)"
+    }
+
+    /// 評論區用的網易雲原曲 id：換源播放（網易雲原曲自動切 B 站/本地音源、
+    /// Spotify 換源成網易雲曲目）時曲目身份仍是網易雲，直接用 audioId；
+    /// 顯示曲目與原曲映射任一為網易雲就用它。非網易雲且無映射回 nil，
+    /// 評論區顯示不支援提示（不以搜尋猜測匹配，避免評論串到別首歌）。
+    var currentNeteaseSongIdForComments: String? {
+        guard let track = currentTrack else { return nil }
+        for candidate in [originTrack(for: track), track]
+        where candidate.channelId == SourceRegistry.neteaseId {
+            let id = candidate.audioId.trimmingCharacters(in: .whitespaces)
+            if let value = Int64(id), value > 0 { return id }
+        }
+        return nil
     }
 
     /// 顯示曲目的原曲（Spotify 換源播放時回傳 Spotify 原曲，否則本身）。
@@ -955,12 +1019,29 @@ final class AppCoordinator: ObservableObject {
                             failureMessage: "我喜歡的歌單暫時無法播放（換源失敗）")
     }
 
+    /// 播放一批 Track（Subsonic 專輯等外部清單用；佇列取代為整批）。
+    func playTracks(_ tracks: [Track], startAt index: Int = 0) async {
+        await playTrackList(tracks, startAt: index,
+                            failureMessage: "暫時無法播放這批歌曲")
+    }
+
     /// 播放一批 Track（我喜歡 / 本地自建歌單共用）：Spotify 曲目逐首
     /// 換源成可本機播放的曲目，其餘來源原樣入列；一起聽同步換源後佇列。
     private func playTrackList(_ tracks: [Track], startAt index: Int,
                                failureMessage: String) async {
         clearSleepLocalPause()
         guard !tracks.isEmpty else { return }
+        // 一起聽房間內剔除 Subsonic 曲目（成員沒有個人伺服器憑證，播不了）
+        var tracks = tracks
+        var index = index
+        if ltw.isInRoom, tracks.contains(where: { $0.channelId == SourceRegistry.subsonicId }) {
+            let removedBefore = tracks[..<min(max(0, index), tracks.count)]
+                .filter { $0.channelId == SourceRegistry.subsonicId }.count
+            tracks = tracks.filter { $0.channelId != SourceRegistry.subsonicId }
+            index = max(0, index - removedBefore)
+            statusMessage = "一起聽房間內已跳過 Subsonic 歌曲（只能在本機播放）"
+            guard !tracks.isEmpty else { return }
+        }
         var converted: [Track] = []
         var startConvertedIndex: Int?
         for (i, track) in tracks.enumerated() {
@@ -1232,6 +1313,9 @@ final class AppCoordinator: ObservableObject {
         if track.channelId == SourceRegistry.spotifyId {
             return "Spotify 歌曲請先用「換源播放」在本 App 內播放，再創建一起聽房間（成員才能一起聽）"
         }
+        if track.channelId == SourceRegistry.subsonicId {
+            return "Subsonic 自建伺服器歌曲只能在本機播放，無法用它創建一起聽房間（成員沒有你的伺服器憑證）"
+        }
         let snapshot = InitialSnapshot(
             queue: queue,
             currentIndex: currentIndex,
@@ -1486,7 +1570,17 @@ final class AppCoordinator: ObservableObject {
     private func resolveStream(for track: Track,
                                allowAlternate: Bool = true,
                                failedBiliCandidate: String? = nil,
-                               deferAlternates: Bool = false) async -> StreamResolveResult {
+                               deferAlternates: Bool = false,
+                               allowDownloadedFile: Bool = true) async -> StreamResolveResult {
+        // 離線下載優先：已下載的歌直接播本機檔案（無網路也能播）。
+        // 播放失敗刷新 / 下載解析時傳 allowDownloadedFile: false 改走線上音源，
+        // 避免損壞的下載檔反覆重試同一檔案。
+        if allowDownloadedFile, track.channelId != SourceRegistry.localId,
+           let fileURL = DownloadManager.shared.localFileURL(for: track) {
+            return .success(ResolvedAudio(url: fileURL.absoluteString,
+                                          sourceLabel: "離線下載",
+                                          isLocalFile: true))
+        }
         if track.channelId == SourceRegistry.localId {
             guard let uri = track.mediaUri, !uri.isEmpty else {
                 return .failure(StreamResolveFailure(kind: .definitive,
@@ -1539,6 +1633,22 @@ final class AppCoordinator: ObservableObject {
             }
             return .failure(lastFailure ?? StreamResolveFailure(kind: .unconfirmed,
                                                                 message: "YouTube 未返回可播放音频流"))
+        }
+
+        if track.channelId == SourceRegistry.subsonicId {
+            // Subsonic：播放當下才產生帶 token auth 的 stream URL，
+            // Track 本身不存 URL（佇列/歌單/同步/一起聽都不外洩憑證）。
+            guard SubsonicAPI.shared.isConfigured else {
+                return .failure(StreamResolveFailure(
+                    kind: .definitive,
+                    message: "尚未設定 Subsonic 伺服器（設定頁「Subsonic 自建伺服器」填 URL / 帳號 / 密碼）"))
+            }
+            guard let url = SubsonicAPI.shared.streamURL(songId: track.audioId) else {
+                return .failure(StreamResolveFailure(
+                    kind: .definitive,
+                    message: "Subsonic 伺服器設定無效，請到設定頁檢查"))
+            }
+            return .success(ResolvedAudio(url: url.absoluteString))
         }
 
         if track.channelId == SourceRegistry.spotifyId {
@@ -1971,7 +2081,9 @@ final class AppCoordinator: ObservableObject {
                     self.autoBiliAudioCache["\(key):\(failedBili)"] = nil
                     if self.autoBiliCache[key]?.bvid == failedBili { self.autoBiliCache[key] = nil }
                 }
-                let result = await self.resolveStream(for: track, failedBiliCandidate: failedBili)
+                // 刷新時不重用離線下載檔（可能正是它損壞），改解析線上音源。
+                let result = await self.resolveStream(for: track, failedBiliCandidate: failedBili,
+                                                      allowDownloadedFile: false)
                 if case .success(let audio) = result, !Task.isCancelled {
                     self.consecutivePlayFailures = 0
                     _ = await self.applyResolution(track: track, audio: audio, startAtMs: position,
@@ -2350,11 +2462,13 @@ final class AppCoordinator: ObservableObject {
         switch track.channelId {
         case SourceRegistry.neteaseId:
             // 網易雲自動換源到 B 站音源時 track 身份仍是網易雲，歌詞照常抓原曲
+            // YRC 逐字供卡拉 OK 渲染（翻譯併回各行）；無 YRC 時 parseAuto
+            // 依序認 TTML / LRC。
             if let result = try? await netease.lyrics(id: track.audioId) {
-                let yrc = LyricParser.parseYRC(result.yrc)
+                let yrc = LyricParser.parseYRC(result.yrc, translated: result.translated)
                 loaded = !yrc.isEmpty
                     ? yrc
-                    : LyricParser.parseLRC(result.lrc, translated: result.translated)
+                    : LyricParser.parseAuto(result.lrc, translated: result.translated)
             }
         case SourceRegistry.bilibiliId:
             loaded = await bilibili.subtitleLyrics(bvid: track.audioId, cid: track.subAudioId)
@@ -2365,10 +2479,10 @@ final class AppCoordinator: ObservableObject {
             if let matched = await matchNeteaseSong(name: track.name, artist: track.artist,
                                                     durationMs: track.durationMs),
                let result = try? await netease.lyrics(id: matched.idString) {
-                let yrc = LyricParser.parseYRC(result.yrc)
+                let yrc = LyricParser.parseYRC(result.yrc, translated: result.translated)
                 loaded = !yrc.isEmpty
                     ? yrc
-                    : LyricParser.parseLRC(result.lrc, translated: result.translated)
+                    : LyricParser.parseAuto(result.lrc, translated: result.translated)
             }
         default:
             loaded = []
@@ -2410,6 +2524,8 @@ private struct ResolvedAudio: Sendable {
     var sourceLabel: String? = nil
     var notice: String? = nil
     var isPreview: Bool = false
+    /// 離線下載的本機檔案：不共享 URL 到一起聽房間、不跳換源提示。
+    var isLocalFile: Bool = false
     var biliCid: String? = nil
     var autoBiliBvid: String? = nil
     var autoBiliCid: String? = nil

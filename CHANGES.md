@@ -250,3 +250,51 @@ push 到 main 後 Actions 會自動編譯未簽名 IPA，再用 AltStore 安裝�
 GitHub/WebDAV 同步、離線下載管理、播放統計/聽歌報告、評論區、
 網易雲雲盤、CarPlay、桌面小組件。環境無 Xcode，未編譯驗證，
 推送後以 GitHub Actions 結果為準。
+
+## 11. 已知差距全補（使用者要求「都要」）
+
+- 離線下載管理：歌曲列長按下載（走既有音源鏈含換源，只下載
+  有權播放的完整串流，試聽片段/一起聽共享連結/本地檔拒絕，
+  不繞付費牆）；媒體庫「離線下載」列表（進度/取消/重試/刪除/
+  儲存空間），已下載優先離線播放，本機 URL 不外洩到一起聽。
+  App 被殺後進行中下載不續傳，已下載檔案保留。
+- 評論區：播放頁頂部評論按鈕，網易雲熱門/最新分頁瀏覽
+  （頭像/暱稱/點讚數/樓中樓預覽），換源以網易雲原曲為準，
+  非網易雲顯示不支援。僅瀏覽，點讚/發評未做。
+- 逐字卡拉 OK：YRC 逐字時間軸漸進上色（歌詞頁開關，預設開），
+  TTML 解析（逐字/翻譯），無逐字資料退回整行高亮。
+- CarPlay：CPListTemplate（現在播放/我喜歡/最近播放/我的歌單）。
+  限制：實機需 Apple 核准的 carplay-audio entitlement＋付費帳號，
+  免費簽名/AltStore 無法啟用；若簽名失敗移除
+  NeriPlayer.entitlements 中該 key（檔內有註明），程式碼保留。
+- 桌面小組件：WidgetKit extension（正在播放快照/我喜歡深連結，
+  App Group group.com.neri.player）。限制：AltStore/免費簽名對
+  extension 支援有限，可能被移除或 App Group 被重寫，屆時小組件
+  顯示 placeholder，不影響主 App。
+- 播放統計/聽歌報告：本地記錄播放次數與實際聆聽時長，媒體庫
+  入口，今日/本週/總計、歌手/歌曲排行。Spotify 遠端播放不計。
+- 網易雲雲盤：媒體庫入口，登入後容量/列表/分頁/搜尋/播放
+  （/weapi/v1/cloud/get，備援明文接口）；上傳/刪除未做。
+- Subsonic 自建伺服器：設定頁填伺服器/帳號/密碼（Keychain，
+  token auth），專輯瀏覽/搜尋/播放，首頁入口卡。帶 auth 的 URL
+  只在播放當下產生，不進佇列/收藏/同步/一起聽；房間內禁用。
+  OGG/Opus 需伺服器轉碼；無歌詞。
+- GitHub/WebDAV 同步：設定頁手動上傳/下載本地歌單/我喜歡/
+  收藏歌單/設定 JSON，覆蓋前確認，憑證 Keychain。整批覆蓋
+  不自動合併；建議私有 repo＋最小權限 token。
+- DLNA/UPnP 投送：設定頁搜尋區網渲染器並投送當前歌曲，
+  播放/暫停/停止/進度控制；一起聽房間內禁用。B站/YouTube
+  串流因防盜鏈通常投送失敗，網易雲可能因時效中斷，本地檔/
+  Spotify 不可投；投送播完不自動下一首。需允許區網權限。
+- 音訊輸出（USB DAC 替代）：設定頁顯示輸出裝置/取樣率/聲道＋
+  AVRoutePickerView 路由選擇。誠實註明：iOS 無 USB DAC 獨占
+  模式，無法繞過系統混音器或強制 bit-perfect，與安卓獨占不同。
+- 即時歌詞（懸浮窗替代）：Live Activity（Dynamic Island/鎖定
+  畫面歌詞行）＋畫中畫歌詞（進背景播放中自動開啟）。iOS 不能
+  做桌面懸浮窗，此為平台替代方案；Live Activity 依賴 widget
+  extension 簽名成功。
+
+以上皆未破壞一起聽/Spotify/愛心/收藏/通話降音量/背景專輯/
+歌詞/換源；投送、Subsonic、同步、下載、統計皆個人行為，
+不同步房間。環境無 Xcode，未編譯驗證，以 GitHub Actions 為準；
+CarPlay/小組件/Live Activity/DLNA/Subsonic/雲盤/評論需實機實測。

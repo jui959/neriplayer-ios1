@@ -262,6 +262,12 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
+                // MARK: 音訊輸出 / DLNA / Subsonic / 同步（獨立檔案，見各 View）
+                AudioOutputSettingsSection()
+                DLNASettingsSection()
+                SubsonicSettingsSection()
+                LibrarySyncSettingsSection()
+
                 // MARK: 音效
                 Section("音效 / 10 段均衡器") {
                     Toggle("启用均衡器", isOn: $eqEnabled)
@@ -282,7 +288,7 @@ struct SettingsView: View {
                     Text("音理 iOS · 0.3.4").foregroundStyle(.secondary)
                     Text("手势：播放页下滑收起、封面双击播放/暂停；迷你播放栏左右滑切歌、上滑展开；弹窗/登录页左边缘右滑关闭；播放队列等面板支持下滑关闭。")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("已移除：USB 独占 / DLNA、悬浮窗歌词 / 状态栏歌词 / CarPlay、卡拉 OK 人声分离。")
+                    Text("已移除：悬浮窗歌词 / 状态栏歌词、卡拉 OK 人声分离。iOS 无 USB DAC 独占模式（系统限制，见「音訊輸出」說明）；DLNA 投送、Subsonic 自建伺服器、GitHub/WebDAV 同步見上方各區塊。")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("一起听对接 NeriPlayer-LTW 官方协议，可与安卓端、桌面端互通。")
                         .font(.caption).foregroundStyle(.secondary)
