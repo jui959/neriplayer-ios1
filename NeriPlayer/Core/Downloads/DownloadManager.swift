@@ -18,6 +18,8 @@ struct DownloadStreamInfo: Sendable {
     let url: String
     /// 實際音源標籤（如「B站音源」換源）；原音源為 nil。
     let sourceLabel: String?
+    /// 實際下載音質標籤（最高音質鏈解析結果，如「超清母带 FLAC」）。
+    let qualityLabel: String?
     /// 試聽片段不可下載完整版，下載器會拒絕。
     let isPreview: Bool
 }
@@ -42,6 +44,8 @@ struct DownloadedTrack: Codable, Identifiable, Hashable {
     var downloadedAtMs: Int64
     /// 實際下載音源標籤（換源時非 nil，如「B站音源」）。
     var sourceLabel: String?
+    /// 實際下載音質標籤（舊版 metadata 無此欄位，解碼為 nil）。
+    var qualityLabel: String?
 
     var id: String { track.stableKey }
 }
@@ -58,6 +62,8 @@ struct DownloadJob: Identifiable {
     var state: State
     /// 實際音源標籤（換源下載時記錄，如「B站音源」）。
     var sourceLabel: String?
+    /// 實際下載音質標籤。
+    var qualityLabel: String?
     var bytesWritten: Int64 = 0
     /// -1 表示伺服器未提供總大小（進度不確定）。
     var totalBytes: Int64 = -1
@@ -253,6 +259,7 @@ final class DownloadManager: ObservableObject {
         let baseName = Self.sanitizedBaseName(for: track)
         jobs[key]?.state = .downloading
         jobs[key]?.sourceLabel = info.sourceLabel
+        jobs[key]?.qualityLabel = info.qualityLabel
 
         // 等 delegate 回報完成 / 失敗 / 取消；continuation 只 resume 一次（取出即移除）。
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -343,7 +350,8 @@ final class DownloadManager: ObservableObject {
             fileName: fileURL.lastPathComponent,
             fileSize: fileSize,
             downloadedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
-            sourceLabel: job.sourceLabel)
+            sourceLabel: job.sourceLabel,
+            qualityLabel: job.qualityLabel)
         downloads.removeAll { Self.matches($0.track, savedTrack) }
         downloads.insert(item, at: 0)
         persistMetadata()

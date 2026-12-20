@@ -212,7 +212,7 @@ final class YouTubeMusicAPI: ObservableObject {
     ]
 
     /// 解析视频音频流：多客户端依次尝试，返回 AVPlayer 可播放的音频地址。
-    func resolveAudio(videoId: String) async throws -> (url: String, mime: String) {
+    func resolveAudio(videoId: String) async throws -> (url: String, mime: String, bitrateKbps: Int) {
         let vid = videoId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !vid.isEmpty else { throw YouTubeError.badURL }
         var lastReason = ""
@@ -492,10 +492,12 @@ final class YouTubeMusicAPI: ObservableObject {
         return nil
     }
 
-    /// 从 player 响应中提取可播放音频地址：优先 audio/mp4（AVPlayer 原生支持），按码率降序。
+    /// 从 player 响应中提取可播放音频地址：原聲軌中選最高碼率。
+    /// 优先 audio/mp4（AVPlayer 原生支持，Opus/WebM 在 iOS 播不了），
+    /// mp4 內按碼率降序（Premium 256kbps AAC 有回傳時自動選到）。
     /// 多音軌影片（原聲/配音/描述音軌）必須優先選 audioTrack.isDefault 的原聲軌：
     /// 只按碼率選可能選到非原聲軌，聽起來像只有音樂/旁白、沒有原唱人聲。
-    nonisolated static func extractAudioURL(from json: [String: Any]) -> (url: String, mime: String)? {
+    nonisolated static func extractAudioURL(from json: [String: Any]) -> (url: String, mime: String, bitrateKbps: Int)? {
         guard let streaming = json["streamingData"] as? [String: Any],
               let formats = streaming["adaptiveFormats"] as? [[String: Any]] else { return nil }
         var candidates: [(url: String, bitrate: Int, mime: String, trackRank: Int)] = []
@@ -538,7 +540,7 @@ final class YouTubeMusicAPI: ObservableObject {
             if am != bm { return am }
             return a.bitrate > b.bitrate
         }
-        return (candidates[0].url, candidates[0].mime)
+        return (candidates[0].url, candidates[0].mime, candidates[0].bitrate / 1000)
     }
 
     /// 从文本/链接中提取 YouTube videoId：watch?v=、youtu.be/、music.youtube.com、shorts、embed 或裸 11 位 ID。

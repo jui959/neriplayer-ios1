@@ -3,22 +3,68 @@ import Foundation
 // MARK: - Stream quality
 enum StreamQuality: String, CaseIterable, Identifiable {
     case standard = "standard"
+    case higher = "higher"
     case exhigh = "exhigh"
     case lossless = "lossless"
     case hires = "hires"
+    case jyeffect = "jyeffect"
+    case sky = "sky"
+    case jymaster = "jymaster"
 
     var id: String { rawValue }
+
+    /// 預設最高音質（不壓縮優先）：超清母帶，會員/地區不足時
+    /// 由音質級聯自動降級到帳號可用的最高檔。
+    static let highest: StreamQuality = .jymaster
 
     var label: String {
         switch self {
         case .standard: return "标准"
+        case .higher:   return "较高"
         case .exhigh:   return "极高"
         case .lossless: return "无损"
         case .hires:    return "Hi-Res"
+        case .jyeffect: return "高清臻音"
+        case .sky:      return "沉浸环绕声"
+        case .jymaster: return "超清母带"
+        }
+    }
+
+    /// 設定頁副標：讓使用者看得出哪檔是不壓縮。
+    var detail: String {
+        switch self {
+        case .standard: return "128kbps"
+        case .higher:   return "192kbps"
+        case .exhigh:   return "320kbps"
+        case .lossless: return "FLAC 无损"
+        case .hires:    return "Hi-Res FLAC"
+        case .jyeffect: return "臻音"
+        case .sky:      return "空间音频"
+        case .jymaster: return "最高 · 不压缩优先"
+        }
+    }
+
+    /// 音質高低排名（越大越高），用於判斷實際回傳是否被降級。
+    var rank: Int {
+        switch self {
+        case .standard: return 0
+        case .higher:   return 1
+        case .exhigh:   return 2
+        case .lossless: return 3
+        case .hires:    return 4
+        case .jyeffect: return 5
+        case .sky:      return 6
+        case .jymaster: return 7
         }
     }
 
     var apiLevel: String { rawValue }
+
+    /// 由接口回傳的 level 字串還原檔位（未知回 nil）。
+    static func fromApiLevel(_ level: String?) -> StreamQuality? {
+        guard let level else { return nil }
+        return StreamQuality(rawValue: level.trimmingCharacters(in: .whitespaces).lowercased())
+    }
 }
 
 // MARK: - Playlist (歌单)

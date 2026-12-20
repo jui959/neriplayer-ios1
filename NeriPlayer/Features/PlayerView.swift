@@ -285,6 +285,26 @@ struct PlayerView: View {
                 .foregroundStyle(Color.orange)
             }
 
+            if let quality = app.activeQualityLabel, !quality.isEmpty {
+                VStack(spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform")
+                            .font(.caption.weight(.semibold))
+                        Text(quality)
+                            .font(.caption.weight(.medium))
+                    }
+                    if let reason = app.activeQualityDowngradeReason, !reason.isEmpty {
+                        Text(reason)
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.accentColor.opacity(0.12), in: Capsule())
+                .foregroundStyle(Color.accentColor)
+            }
+
             if app.ltw.isInRoom {
                 HStack(spacing: 6) {
                     Image(systemName: app.ltw.isController ? "crown.fill" : "person.2.fill")

@@ -265,17 +265,33 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: 音质
+                // MARK: 音质（最高、不壓縮優先）
                 Section("播放音质") {
-                    Picker("音质", selection: Binding(
+                    Picker("网易云音质", selection: Binding(
                         get: { app.netease.quality },
                         set: { app.netease.quality = $0 }
                     )) {
                         ForEach(StreamQuality.allCases) { q in
-                            Text(q.label).tag(q)
+                            Text("\(q.label) · \(q.detail)").tag(q)
                         }
                     }
-                    Text("无损 / Hi-Res 需要网易云会员；非会员会自动降级到可用音质。")
+                    Toggle(isOn: Binding(
+                        get: { app.bilibili.allowMultichannelAudio },
+                        set: { app.bilibili.allowMultichannelAudio = $0 }
+                    )) {
+                        Label("允许多声道音轨（B站）", systemImage: "hifispeaker.2.fill")
+                    }
+                    if let quality = app.activeQualityLabel, !quality.isEmpty {
+                        HStack {
+                            Text("当前实际音质").foregroundStyle(.secondary)
+                            Spacer()
+                            Text(quality).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let reason = app.activeQualityDowngradeReason, !reason.isEmpty {
+                            Text(reason).font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                    Text("预设最高音质、不压缩优先：网易云预设超清母带（无损以上要求 FLAC 编码），会员/地区不足时自动降级到可用最高档并在播放页标示；B站选最高码率立体声音轨（Hi-Res FLAC 立体声可直接选），YouTube 选最高码率原声轨，离线下载同走最高音质链。多声道音轨（Dolby 全景声）下混到立体声可能压掉人声，预设不选，开启上方开关才允许。音质是本机偏好，一起听房内也用本机最高音质解析，不同步给其他成员。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 

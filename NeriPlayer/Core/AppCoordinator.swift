@@ -70,6 +70,11 @@ final class AppCoordinator: ObservableObject {
     @Published var activeAudioSourceLabel: String?
     /// 试听片段等提示文案
     @Published var activeAudioNotice: String?
+    /// 當前實際播放音質（接口/音軌實際回傳，播放頁與迷你播放列顯示，
+    /// 讓使用者確認沒被壓縮降級；本機偏好，不同步一起聽房間）。
+    @Published var activeQualityLabel: String?
+    /// 音質被降級時的原因（無會員/地區限制/未登入等），未降級為 nil。
+    @Published var activeQualityDowngradeReason: String?
     /// 本曲已匹配到的 B 站自动换源候选（key = "channelId:audioId"）
     private var activeAutoBiliCandidate: [String: (bvid: String, cid: String, title: String)] = [:]
     /// B 站自动换源候选缓存（key = "channelId:audioId"）
@@ -343,8 +348,12 @@ final class AppCoordinator: ObservableObject {
             if audio.url.hasPrefix("file:") {
                 throw DownloadFailure.message("已匹配到本地檔案，不需下載")
             }
+            // 下載走同一條最高音質解析鏈（網易雲超清母帶級聯 /
+            // B站立體聲最高碼率 / YouTube 最高碼率原聲軌），
+            // 不另設下載音質，避免下載到壓縮版。
             return DownloadStreamInfo(url: audio.url,
                                       sourceLabel: audio.sourceLabel,
+                                      qualityLabel: audio.qualityLabel,
                                       isPreview: false)
         case .failure(let failure):
             throw DownloadFailure.message(failure.message)
@@ -366,6 +375,8 @@ final class AppCoordinator: ObservableObject {
             consecutivePlayFailures += 1
             activeAudioSourceLabel = nil
             activeAudioNotice = nil
+            activeQualityLabel = nil
+            activeQualityDowngradeReason = nil
             if failure.kind != .cancelled { statusMessage = failure.message }
             await advanceAfterFailure(shouldPlay: shouldPlay)
             return false
@@ -406,6 +417,8 @@ final class AppCoordinator: ObservableObject {
         }
         activeAudioSourceLabel = audio.sourceLabel
         activeAudioNotice = audio.notice
+        activeQualityLabel = audio.qualityLabel
+        activeQualityDowngradeReason = audio.qualityDowngradeReason
         if !preserveBackup { backupStreams[key] = audio.alternates }
         if let bvid = audio.autoBiliBvid, let cid = audio.autoBiliCid {
             activeAutoBiliCandidate[key] = (bvid: bvid, cid: cid, title: audio.autoBiliTitle ?? "")
@@ -1009,7 +1022,7 @@ final class AppCoordinator: ObservableObject {
     /// 單一帳號的愛心同步結果，用來組合成一句講清楚去向的提示。
     private enum LikeSyncOutcome {
         case synced(label: String)
-        case notFound(label: String)
+        case notFound(label: String, searchTitle: String)
         case failed(message: String)
     }
 
@@ -1057,8 +1070,8 @@ final class AppCoordinator: ObservableObject {
             switch outcome {
             case .synced(let label):
                 synced.append(label)
-            case .notFound(let label):
-                notes.append("\(label)找不到對應歌曲，未同步")
+            case .notFound(let label, let searchTitle):
+                notes.append("\(label)找不到對應歌曲（搜尋「\(searchTitle)」），未同步")
             case .failed(let message):
                 notes.append(message)
             }
@@ -1084,7 +1097,7 @@ final class AppCoordinator: ObservableObject {
         } else if let matched = await matchedNeteaseSongId(for: origin) {
             songId = matched
         } else {
-            return .notFound(label: "網易雲")
+            return .notFound(label: "網易雲", searchTitle: origin.name)
         }
         do {
             try await netease.setLiked(songId: songId, like: liked)
@@ -1103,7 +1116,7 @@ final class AppCoordinator: ObservableObject {
         } else if let matched = await matchedSpotifyTrackId(for: origin) {
             trackId = matched
         } else {
-            return .notFound(label: "Spotify")
+            return .notFound(label: "Spotify", searchTitle: origin.name)
         }
         do {
             try await spotify.setSavedTrack(id: trackId, saved: liked)
@@ -1137,87 +1150,226 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 非網易雲歌曲 → 網易雲 song id。先查快取，再搜尋匹配
-    /// （沿用換源的 matchNeteaseSong 評分，跨來源同步門檻提高到 70，
-    /// 信心不足回 nil 不亂加）。歌手搜不到時退回只用歌名搜一次
-    /// （B站 UP 主名、本地檔名歌手常與原唱不同）。
+    /// （沿用換源的 matchNeteaseSong 評分與多組查詢，跨來源同步
+    /// 門檻 60 且歌名須高度相似，信心不足回 nil 不亂加）。
     private func matchedNeteaseSongId(for origin: Track) async -> String? {
         let cacheKey = "\(favoriteKey(origin))->\(SourceRegistry.neteaseId)"
         if let cached = likeMatchCache[cacheKey], !cached.isEmpty { return cached }
-        var song = await matchNeteaseSong(name: origin.name, artist: origin.artist,
-                                          durationMs: origin.durationMs, minScore: 70)
-        if song == nil, !origin.artist.trimmingCharacters(in: .whitespaces).isEmpty {
-            song = await matchNeteaseSong(name: origin.name, artist: "",
-                                          durationMs: origin.durationMs, minScore: 70)
-        }
+        let song = await matchNeteaseSong(name: origin.name, artist: origin.artist,
+                                          durationMs: origin.durationMs, minScore: 60)
         guard let song else { return nil }
         recordLikeMatch(origin: origin, targetChannelId: SourceRegistry.neteaseId,
                         targetId: song.idString)
         return song.idString
     }
 
-    /// 非 Spotify 歌曲 → Spotify track id。先查快取，再以歌名+歌手搜尋
-    /// （search limit 上限 10），評分比照 matchNeteaseSong：歌名全等 60 /
-    /// 包含 40、歌手命中 30、時長接近 20/10、差太多扣 20，門檻 70；
-    /// 另外要求歌手命中或時長差 ≤3 秒，避免同名翻唱被誤加。
-    /// 搜不到時退回只用歌名搜一次。
+    /// 非 Spotify 歌曲 → Spotify track id。先查快取，再以多組關鍵字
+    /// 搜尋（歌名+歌手、去後綴歌名+歌手、只歌名、簡繁變體，
+    /// search limit 上限 10），彙整去重後統一評分：歌名全等 60 /
+    /// 去後綴全等 55 / 包含 45、歌手命中 30、時長差 ≤2 秒 20 /
+    /// ≤5 秒 15 / ≤8 秒 10 / ≤15 秒 5、差太多扣分，門檻 60；
+    /// 防誤加：歌名分須 ≥45，且歌手命中、時長差 ≤5 秒、或歌名
+    /// 幾乎全等且時長差 ≤10 秒，三者至少其一（歌手英文名/簡繁
+    /// 不同、時長差幾秒時不再直接判找不到）。
     private func matchedSpotifyTrackId(for origin: Track) async -> String? {
         let cacheKey = "\(favoriteKey(origin))->\(SourceRegistry.spotifyId)"
         if let cached = likeMatchCache[cacheKey], !cached.isEmpty { return cached }
-        let firstArtist = Self.firstArtistName(origin.artist)
-        var queries = [firstArtist.isEmpty ? origin.name : "\(origin.name) \(firstArtist)"]
-        if !firstArtist.isEmpty { queries.append(origin.name) }
-        for keyword in queries {
-            guard let items = try? await spotify.searchTracks(keyword: keyword, limit: 10),
-                  !items.isEmpty else { continue }
-            let scored = items.map { item -> (item: SpotifyTrackItem, score: Int, artistHit: Bool, durationDiffSec: Int?) in
-                var score = 0
-                let itemName = Self.normalizeForMatch(item.name)
-                let targetName = Self.normalizeForMatch(origin.name)
-                if itemName == targetName { score += 60 }
-                else if itemName.contains(targetName) || targetName.contains(itemName) { score += 40 }
-                let artistHit = Self.artistMatches(originArtist: origin.artist,
-                                                   candidateArtists: item.artists)
-                if artistHit { score += 30 }
-                score += AutoSourceSwitch.accompanimentPenalty(candidateText: item.name,
-                                                              originalTitle: origin.name)
-                var durationDiffSec: Int?
-                if let durationMs = origin.durationMs, let itemDuration = item.durationMs {
-                    let diffSec = abs(durationMs - itemDuration) / 1000
-                    durationDiffSec = diffSec
-                    if diffSec <= 3 { score += 20 }
-                    else if diffSec <= 8 { score += 10 }
-                    else if diffSec > 30 { score -= 20 }
+        var seenIds: Set<String> = []
+        var candidates: [SpotifyTrackItem] = []
+        for keyword in Self.matchQueries(name: origin.name, artist: origin.artist) {
+            if let items = try? await spotify.searchTracks(keyword: keyword, limit: 10) {
+                for item in items where seenIds.insert(item.id).inserted {
+                    candidates.append(item)
                 }
-                return (item, score, artistHit, durationDiffSec)
             }
-            guard let best = scored.max(by: { $0.score < $1.score }),
-                  best.score >= 70,
-                  best.artistHit || (best.durationDiffSec ?? Int.max) <= 3 else {
-                continue
+            // 已有幾乎確定是同一首的候選就不用再多查，省 API 次數
+            if candidates.contains(where: { Self.spotifyMatchScore(item: $0, origin: origin).score >= 95 }) {
+                break
             }
-            recordLikeMatch(origin: origin, targetChannelId: SourceRegistry.spotifyId,
-                            targetId: best.item.id)
-            return best.item.id
         }
-        return nil
+        let scored = candidates.map { item in
+            (item: item, result: Self.spotifyMatchScore(item: item, origin: origin))
+        }
+        guard let best = scored.max(by: { $0.result.score < $1.result.score }),
+              best.result.score >= 60,
+              best.result.titleScore >= 45,
+              best.result.artistHit
+                || (best.result.durationDiffSec ?? Int.max) <= 5
+                || (best.result.titleScore >= 55
+                    && (best.result.durationDiffSec ?? Int.max) <= 10) else {
+            return nil
+        }
+        recordLikeMatch(origin: origin, targetChannelId: SourceRegistry.spotifyId,
+                        targetId: best.item.id)
+        return best.item.id
     }
 
-    /// 歌手欄位取第一位（分隔符比照各來源格式：/ 、 & ， 與 feat.）。
+    private struct MatchScore {
+        var score: Int
+        var titleScore: Int
+        var artistHit: Bool
+        var durationDiffSec: Int?
+    }
+
+    private static func spotifyMatchScore(item: SpotifyTrackItem, origin: Track) -> MatchScore {
+        let titleScore = titleMatchScore(candidate: item.name, target: origin.name)
+        var score = titleScore
+        let artistHit = artistMatches(originArtist: origin.artist,
+                                      candidateArtists: item.artists)
+        if artistHit { score += 30 }
+        score += AutoSourceSwitch.accompanimentPenalty(candidateText: item.name,
+                                                      originalTitle: origin.name)
+        let duration = durationMatchScore(originDurationMs: origin.durationMs,
+                                          candidateDurationMs: item.durationMs)
+        score += duration.score
+        return MatchScore(score: score, titleScore: titleScore,
+                          artistHit: artistHit, durationDiffSec: duration.diffSec)
+    }
+
+    /// 多組搜尋關鍵字：原歌名+歌手、去後綴歌名+歌手、去後綴歌名、
+    /// 原歌名，再加簡體/繁體變體（網易雲多簡體、Spotify 台灣曲庫
+    /// 多繁體，歌手/歌名用字不同時靠變體提高召回）。去重、上限 6 組。
+    private static func matchQueries(name: String, artist: String) -> [String] {
+        let firstArtist = firstArtistName(artist)
+        let core = coreTitleForMatch(name)
+        var queries: [String] = []
+        func add(_ query: String) {
+            let trimmed = query.trimmingCharacters(in: .whitespaces)
+            if !trimmed.isEmpty, !queries.contains(trimmed) { queries.append(trimmed) }
+        }
+        if !firstArtist.isEmpty {
+            add("\(name) \(firstArtist)")
+            add("\(core) \(firstArtist)")
+        }
+        add(core)
+        add(name)
+        if !firstArtist.isEmpty {
+            add(chineseVariant("\(core) \(firstArtist)", transform: "Hans-Hant"))
+            add(chineseVariant("\(core) \(firstArtist)", transform: "Hant-Hans"))
+        }
+        add(chineseVariant(core, transform: "Hans-Hant"))
+        add(chineseVariant(core, transform: "Hant-Hans"))
+        return Array(queries.prefix(6))
+    }
+
+    private static func chineseVariant(_ text: String, transform: String) -> String {
+        applyICUTransform(text, transform: transform)
+    }
+
+    /// ICU 轉換（Hans-Hant 簡轉繁、Hant-Hans 繁轉簡、
+    /// Fullwidth-Halfwidth 全半形、Latin-ASCII 去重音）。
+    private static func applyICUTransform(_ text: String, transform: String) -> String {
+        let mutable = NSMutableString(string: text)
+        CFStringTransform(mutable, nil, transform as CFString, false)
+        return mutable as String
+    }
+
+    /// 去掉歌名後綴：括號內容（Live/Remix/feat. 等）、feat. 之後、
+    /// 「 - Live/Version/Remaster」等版本尾段，留下核心歌名供搜尋與比對。
+    private static func coreTitleForMatch(_ title: String) -> String {
+        var result = title.trimmingCharacters(in: .whitespaces)
+        for marker in [" feat.", " feat ", " ft.", " ft ", " featuring "] {
+            if let range = result.range(of: marker, options: .caseInsensitive) {
+                result = String(result[..<range.lowerBound])
+                break
+            }
+        }
+        if let regex = try? NSRegularExpression(
+            pattern: "\\s*[\\(\\[\\{（【][^\\)\\]\\}）】]*[\\)\\]\\}）】]") {
+            result = regex.stringByReplacingMatches(
+                in: result, range: NSRange(result.startIndex..., in: result),
+                withTemplate: " ")
+        }
+        let versionKeywords = ["live", "remix", "version", "remaster", "acoustic",
+                               "instrumental", "demo", "現場", "现场", "伴奏", "純音樂", "纯音乐"]
+        for separator in [" - ", " – ", " — "] {
+            if let range = result.range(of: separator, options: .backwards) {
+                let suffix = result[range.upperBound...].lowercased()
+                if versionKeywords.contains(where: { suffix.contains($0) }) {
+                    result = String(result[..<range.lowerBound])
+                }
+                break
+            }
+        }
+        result = result.trimmingCharacters(in: CharacterSet.whitespaces
+            .union(CharacterSet(charactersIn: "-–—·•")))
+        return result.isEmpty ? title : result
+    }
+
+    /// 歌名相似度分：全等 60、去後綴全等 55、核心互含 45、全文互含 40。
+    /// 正規化含簡繁/全半形/去重音，簡體歌名能對上繁體曲庫。
+    private static func titleMatchScore(candidate: String, target: String) -> Int {
+        let candidateFull = normalizeForMatch(candidate)
+        let targetFull = normalizeForMatch(target)
+        guard !candidateFull.isEmpty, !targetFull.isEmpty else { return 0 }
+        if candidateFull == targetFull { return 60 }
+        let candidateCore = normalizeForMatch(coreTitleForMatch(candidate))
+        let targetCore = normalizeForMatch(coreTitleForMatch(target))
+        if !candidateCore.isEmpty, candidateCore == targetCore { return 55 }
+        let shorterCore = min(candidateCore.count, targetCore.count)
+        if shorterCore >= 2,
+           candidateCore.contains(targetCore) || targetCore.contains(candidateCore) {
+            return 45
+        }
+        let shorterFull = min(candidateFull.count, targetFull.count)
+        if shorterFull >= 2,
+           candidateFull.contains(targetFull) || targetFull.contains(candidateFull) {
+            return 40
+        }
+        return 0
+    }
+
+    /// 時長接近分：差 ≤2 秒 20、≤5 秒 15、≤8 秒 10、≤15 秒 5，
+    /// 差 >30 秒扣 10、>45 秒扣 20（不同版本/翻唱通常差更多）。
+    private static func durationMatchScore(originDurationMs: Int?,
+                                           candidateDurationMs: Int?)
+        -> (score: Int, diffSec: Int?) {
+        guard let originDurationMs, let candidateDurationMs else { return (0, nil) }
+        let diffSec = abs(originDurationMs - candidateDurationMs) / 1000
+        switch diffSec {
+        case ...2: return (20, diffSec)
+        case ...5: return (15, diffSec)
+        case ...8: return (10, diffSec)
+        case ...15: return (5, diffSec)
+        case 46...: return (-20, diffSec)
+        case 31...: return (-10, diffSec)
+        default: return (0, diffSec)
+        }
+    }
+
+    /// 歌手欄位拆成多位（分隔符涵蓋各來源格式：/ ／ 、 & ， | · •，
+    /// 以及 feat./ft./featuring 之後的客串歌手）。
+    private static func splitArtistNames(_ artist: String) -> [String] {
+        let separators = CharacterSet(charactersIn: "/／、,&，|·•")
+        return artist.components(separatedBy: separators).flatMap { part -> [String] in
+            var names = [part]
+            for marker in [" feat.", " feat ", " ft.", " ft ", " featuring "] {
+                names = names.flatMap { name -> [String] in
+                    guard let range = name.range(of: marker, options: .caseInsensitive)
+                    else { return [name] }
+                    return [String(name[..<range.lowerBound]),
+                            String(name[range.upperBound...])]
+                }
+            }
+            return names
+        }
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+    }
+
+    /// 歌手欄位取第一位（搜尋關鍵字用）。
     private static func firstArtistName(_ artist: String) -> String {
-        let separators = CharacterSet(charactersIn: "/、,&，")
-        let first = artist.components(separatedBy: separators).first ?? artist
-        return first.trimmingCharacters(in: .whitespaces)
+        splitArtistNames(artist).first ?? artist.trimmingCharacters(in: .whitespaces)
     }
 
-    /// 任一原歌手名與候選歌手名互相包含（正規化後）即算命中。
+    /// 任一原歌手名與候選歌手名互相包含（正規化含簡繁轉換後）即算命中。
     private static func artistMatches(originArtist: String, candidateArtists: [String]) -> Bool {
-        let separators = CharacterSet(charactersIn: "/、,&，")
-        let originNames = originArtist
-            .components(separatedBy: separators)
+        let originNames = splitArtistNames(originArtist)
             .map { normalizeForMatch($0) }
             .filter { $0.count >= 2 }
         guard !originNames.isEmpty else { return false }
         let candidateNames = candidateArtists
+            .flatMap { splitArtistNames($0) }
             .map { normalizeForMatch($0) }
             .filter { !$0.isEmpty }
         return originNames.contains { originName in
@@ -1804,8 +1956,10 @@ final class AppCoordinator: ObservableObject {
         // 避免損壞的下載檔反覆重試同一檔案。
         if allowDownloadedFile, track.channelId != SourceRegistry.localId,
            let fileURL = DownloadManager.shared.localFileURL(for: track) {
+            let downloaded = DownloadManager.shared.downloadedTrack(for: track)
             return .success(ResolvedAudio(url: fileURL.absoluteString,
                                           sourceLabel: "離線下載",
+                                          qualityLabel: downloaded?.qualityLabel ?? "離線下載檔案",
                                           isLocalFile: true))
         }
         if track.channelId == SourceRegistry.localId {
@@ -1813,7 +1967,7 @@ final class AppCoordinator: ObservableObject {
                 return .failure(StreamResolveFailure(kind: .definitive,
                                                      message: "本地文件不可用（请重新从「文件」导入）"))
             }
-            return .success(ResolvedAudio(url: uri))
+            return .success(ResolvedAudio(url: uri, qualityLabel: "本地檔案 · 原始音質"))
         }
 
         if track.channelId == SourceRegistry.bilibiliId {
@@ -1822,9 +1976,11 @@ final class AppCoordinator: ObservableObject {
                 guard let url = resolved.urls.first, !url.isEmpty else {
                     return .failure(StreamResolveFailure(kind: .unconfirmed, message: "B站未返回可播放的音频流"))
                 }
-                var audio = ResolvedAudio(url: url, biliCid: resolved.cid)
+                var audio = ResolvedAudio(url: url, qualityLabel: resolved.qualityLabel,
+                                          biliCid: resolved.cid)
                 audio.alternates = resolved.urls.dropFirst().map {
-                    ResolvedAudio(url: $0, biliCid: resolved.cid)
+                    ResolvedAudio(url: $0, qualityLabel: resolved.qualityLabel,
+                                  biliCid: resolved.cid)
                 }
                 return .success(audio)
             } catch {
@@ -1841,7 +1997,10 @@ final class AppCoordinator: ObservableObject {
                 }
                 do {
                     let resolved = try await youtube.resolveAudio(videoId: track.audioId)
-                    return .success(ResolvedAudio(url: resolved.url))
+                    let codec = resolved.mime.contains("mp4") ? "AAC" : resolved.mime
+                    let label = resolved.bitrateKbps > 0
+                        ? "YouTube \(codec) · \(resolved.bitrateKbps)kbps" : "YouTube 音源"
+                    return .success(ResolvedAudio(url: resolved.url, qualityLabel: label))
                 } catch is CancellationError {
                     return .failure(StreamResolveFailure(kind: .cancelled, message: "已取消"))
                 } catch let error as YouTubeError {
@@ -1875,7 +2034,11 @@ final class AppCoordinator: ObservableObject {
                     kind: .definitive,
                     message: "Subsonic 伺服器設定無效，請到設定頁檢查"))
             }
-            return .success(ResolvedAudio(url: url.absoluteString))
+            // 預設不轉碼：直接串流伺服器原始檔案（不壓縮）；
+            // 使用者在設定開啟強制 MP3 時才降為 320kbps。
+            let label = SubsonicAPI.shared.forceTranscodeMP3
+                ? "Subsonic MP3 · 320kbps（強制轉碼）" : "Subsonic 原始檔案 · 不轉碼"
+            return .success(ResolvedAudio(url: url.absoluteString, qualityLabel: label))
         }
 
         if track.channelId == SourceRegistry.spotifyId {
@@ -1883,7 +2046,7 @@ final class AppCoordinator: ObservableObject {
             // （preview_url 已大規模下線，多半不存在）。完整播放請用 Web API
             // Player 控制 Spotify，或換源到網易雲/B站（一起聽一律走換源）。
             if let preview = sharedStreamURL(for: track), !preview.isEmpty {
-                return .success(ResolvedAudio(url: preview, notice: "Spotify 30 秒試聽", isPreview: true))
+                return .success(ResolvedAudio(url: preview, notice: "Spotify 30 秒試聽", qualityLabel: "Spotify 試聽片段", isPreview: true))
             }
             return .failure(StreamResolveFailure(
                 kind: .definitive,
@@ -1924,8 +2087,20 @@ final class AppCoordinator: ObservableObject {
                 if url.hasPrefix("http://") {
                     url = "https://" + url.dropFirst("http://".count)
                 }
+                // 實際回傳檔位低於請求檔位 = 被降級（會員/地區/未登入），
+                // 明確標示原因，不讓使用者以為在聽無損其實是壓縮版。
+                var downgradeReason: String?
+                if let actual = StreamQuality.fromApiLevel(stream.level),
+                   let requested = StreamQuality.fromApiLevel(level),
+                   actual.rank < requested.rank {
+                    downgradeReason = netease.isLoggedIn
+                        ? "已降級至帳號可用最高音質（會員/地區限制）"
+                        : "已降級：未登入網易雲"
+                }
                 let audio = ResolvedAudio(url: url,
                                           notice: stream.isPreview ? "仅可试听片段" : nil,
+                                          qualityLabel: stream.qualityLabel,
+                                          qualityDowngradeReason: downgradeReason,
                                           isPreview: stream.isPreview)
                 return stream.isPreview ? .preview(audio) : .full(audio)
             case .failure(let reason, let requiresPurchase):
@@ -2058,12 +2233,12 @@ final class AppCoordinator: ObservableObject {
             let candidates = AutoSourceSwitch.selectLocalFallbackCandidates(track: track, localTracks: local.tracks)
             for candidate in candidates {
                 if let uri = candidate.mediaUri, !uri.isEmpty {
-                    return ResolvedAudio(url: uri, sourceLabel: "本地音源")
+                    return ResolvedAudio(url: uri, sourceLabel: "本地音源", qualityLabel: "本地檔案 · 原始音質")
                 }
             }
         }
         if ltw.isInRoom && !isController, let shared = sharedStreamURL(for: track) {
-            return ResolvedAudio(url: shared, sourceLabel: "共享音源")
+            return ResolvedAudio(url: shared, sourceLabel: "共享音源", qualityLabel: "房間共享音源")
         }
         if autoBiliSourceEnabled {
             return await resolveAutoBiliSource(for: track,
@@ -2252,6 +2427,7 @@ final class AppCoordinator: ObservableObject {
             autoBiliCache[key] = (bvid: bvid, cid: match.page.cid, title: infoTitle)
             var audio = ResolvedAudio(url: url,
                                       sourceLabel: "B站音源",
+                                      qualityLabel: resolved.qualityLabel,
                                       autoBiliBvid: bvid,
                                       autoBiliCid: match.page.cid,
                                       autoBiliTitle: infoTitle)
@@ -2259,6 +2435,7 @@ final class AppCoordinator: ObservableObject {
             audio.alternates = resolved.urls.dropFirst().map {
                 ResolvedAudio(url: $0,
                               sourceLabel: "B站音源",
+                              qualityLabel: resolved.qualityLabel,
                               biliCid: resolved.cid,
                               autoBiliBvid: bvid,
                               autoBiliCid: match.page.cid,
@@ -2619,36 +2796,55 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 以歌名+歌手在網易雲找同一首（換源、Spotify 歌詞、愛心跨來源同步共用）。
-    /// minScore 預設 50（換源）；愛心同步會加到帳號收藏，門檻提高到 70。
+    /// 多組關鍵字依序搜尋彙整去重（原歌名+歌手、去後綴+歌手、只歌名、
+    /// 簡繁變體），評分與 Spotify 匹配一致：歌名全等 60 / 去後綴全等 55 /
+    /// 包含 45、歌手命中 30、時長接近 20/15/10/5、差太多扣分。
+    /// minScore 預設 50（換源）；愛心同步會加到帳號收藏，門檻 60，
+    /// 且歌名分須 ≥40，避免只靠歌手+時長誤配。
     private func matchNeteaseSong(name: String, artist: String, durationMs: Int?,
                                   minScore: Int = 50) async -> NeteaseSong? {
-        let firstArtist = Self.firstArtistName(artist)
-        let keyword = firstArtist.isEmpty ? name : "\(name) \(firstArtist)"
-        guard let songs = try? await netease.search(keyword: keyword, type: .song, limit: 20),
-              !songs.isEmpty else { return nil }
-        let scored = songs.map { song -> (song: NeteaseSong, score: Int) in
-            var score = 0
-            let songName = Self.normalizeForMatch(song.name)
-            let targetName = Self.normalizeForMatch(name)
-            if songName == targetName { score += 60 }
-            else if songName.contains(targetName) || targetName.contains(songName) { score += 40 }
-            let songArtists = Self.normalizeForMatch(song.artistText)
-            let targetArtist = Self.normalizeForMatch(firstArtist)
-            if !targetArtist.isEmpty, songArtists.contains(targetArtist) { score += 30 }
-            score += AutoSourceSwitch.accompanimentPenalty(candidateText: song.name,
-                                                          originalTitle: name)
-            if let durationMs, let songDuration = song.durationMs {
-                let diffSec = abs(durationMs - songDuration) / 1000
-                if diffSec <= 3 { score += 20 }
-                else if diffSec <= 8 { score += 10 }
-                else if diffSec > 30 { score -= 20 }
+        var seenIds: Set<Int64> = []
+        var candidates: [NeteaseSong] = []
+        for keyword in Self.matchQueries(name: name, artist: artist) {
+            if let songs = try? await netease.search(keyword: keyword, type: .song, limit: 20) {
+                for song in songs where seenIds.insert(song.id).inserted {
+                    candidates.append(song)
+                }
             }
-            return (song, score)
+            if candidates.contains(where: {
+                Self.neteaseMatchScore(song: $0, name: name, artist: artist,
+                                       durationMs: durationMs).score >= 95
+            }) {
+                break
+            }
         }
-        guard let best = scored.max(by: { $0.score < $1.score }), best.score >= minScore else {
+        let scored = candidates.map { song in
+            (song: song, result: Self.neteaseMatchScore(song: song, name: name,
+                                                        artist: artist,
+                                                        durationMs: durationMs))
+        }
+        guard let best = scored.max(by: { $0.result.score < $1.result.score }),
+              best.result.score >= minScore,
+              best.result.titleScore >= 40 else {
             return nil
         }
         return best.song
+    }
+
+    private static func neteaseMatchScore(song: NeteaseSong, name: String,
+                                          artist: String, durationMs: Int?) -> MatchScore {
+        let titleScore = titleMatchScore(candidate: song.name, target: name)
+        var score = titleScore
+        let artistHit = artistMatches(originArtist: artist,
+                                      candidateArtists: song.artists)
+        if artistHit { score += 30 }
+        score += AutoSourceSwitch.accompanimentPenalty(candidateText: song.name,
+                                                      originalTitle: name)
+        let duration = durationMatchScore(originDurationMs: durationMs,
+                                          candidateDurationMs: song.durationMs)
+        score += duration.score
+        return MatchScore(score: score, titleScore: titleScore,
+                          artistHit: artistHit, durationDiffSec: duration.diffSec)
     }
 
     private func biliMatchScore(_ video: BiliVideo, item: SpotifyTrackItem) -> Int {
@@ -2672,8 +2868,14 @@ final class AppCoordinator: ObservableObject {
         return score
     }
 
+    /// 比對用正規化：簡體→繁體（兩邊都轉，簡繁差異消失）、
+    /// 全形→半形、去重音符號，再小寫並只留英數字與漢字。
     private static func normalizeForMatch(_ text: String) -> String {
-        text.lowercased()
+        var result = text
+        for transform in ["Hans-Hant", "Fullwidth-Halfwidth", "Latin-ASCII"] {
+            result = applyICUTransform(result, transform: transform)
+        }
+        return result.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .joined()
     }
@@ -2754,6 +2956,10 @@ private struct ResolvedAudio: Sendable {
     var url: String
     var sourceLabel: String? = nil
     var notice: String? = nil
+    /// 實際音質標籤（來源接口/音軌實際回傳值組裝）。
+    var qualityLabel: String? = nil
+    /// 實際音質低於使用者所選最高檔時的原因說明。
+    var qualityDowngradeReason: String? = nil
     var isPreview: Bool = false
     /// 離線下載的本機檔案：不共享 URL 到一起聽房間、不跳換源提示。
     var isLocalFile: Bool = false

@@ -83,7 +83,24 @@ struct NeteasePlaybackStream {
     let level: String?
     let type: String?
     let bitrateKbps: Int?
+    /// 取樣率 Hz（接口 `sr` 欄位；無損/Hi-Res 顯示用，可能缺失）。
+    let sampleRateHz: Int?
     let isPreview: Bool
+
+    /// 實際音質顯示文字，例：「超清母带 FLAC · 24bit/192kHz」級別資訊
+    /// 以接口實際回傳為準，不用請求檔位冒充。
+    var qualityLabel: String {
+        let tier = StreamQuality.fromApiLevel(level)
+        var parts: [String] = []
+        if let tier { parts.append(tier.label) }
+        if let type, !type.isEmpty { parts.append(type.uppercased()) }
+        if let sampleRateHz, sampleRateHz > 0 {
+            let khz = Double(sampleRateHz) / 1000.0
+            parts.append(khz == khz.rounded() ? "\(Int(khz))kHz" : String(format: "%.1fkHz", khz))
+        }
+        if let bitrateKbps, bitrateKbps > 0 { parts.append("\(bitrateKbps)kbps") }
+        return parts.isEmpty ? "网易云音源" : parts.joined(separator: " · ")
+    }
 }
 
 enum NeteasePlaybackAttempt {
@@ -269,8 +286,23 @@ final class NeteaseAPI: ObservableObject {
     }
 
     private init() {
-        let savedQuality = UserDefaults.standard.string(forKey: "netease_quality") ?? ""
-        quality = StreamQuality(rawValue: savedQuality) ?? .exhigh
+        // 音質預設最高（不壓縮優先）：新安裝直接超清母帶；
+        // 舊版預設是「极高」，一次性遷移把沒改過（無存值或仍是
+        // 舊預設 exhigh）的偏好升到最高。遷移後使用者在設定頁
+        // 改的任何檔位都會保留，不再被覆寫。
+        let defaults = UserDefaults.standard
+        let savedQuality = defaults.string(forKey: "netease_quality") ?? ""
+        if !defaults.bool(forKey: "netease_quality_highest_migrated_v1") {
+            defaults.set(true, forKey: "netease_quality_highest_migrated_v1")
+            if savedQuality.isEmpty || savedQuality == StreamQuality.exhigh.rawValue {
+                quality = .highest
+                defaults.set(StreamQuality.highest.rawValue, forKey: "netease_quality")
+            } else {
+                quality = StreamQuality(rawValue: savedQuality) ?? .highest
+            }
+        } else {
+            quality = StreamQuality(rawValue: savedQuality) ?? .highest
+        }
         let c = UserDefaults.standard.string(forKey: "netease_cookie")
         isLoggedIn = c != nil
         nickname = UserDefaults.standard.string(forKey: "netease_nickname")
@@ -678,12 +710,12 @@ final class NeteaseAPI: ObservableObject {
 
     static func qualityCandidates(preferred: String) -> [String] {
         let normalized = preferred.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let q = normalized.isEmpty ? "exhigh" : normalized
+        let q = normalized.isEmpty ? StreamQuality.highest.apiLevel : normalized
         if let idx = qualityFallbackOrder.firstIndex(of: q) {
             return Array(qualityFallbackOrder[idx...])
         }
         var out: [String] = []
-        for item in [q, "exhigh", "standard"] where !out.contains(item) { out.append(item) }
+        for item in [q, "lossless", "exhigh", "standard"] where !out.contains(item) { out.append(item) }
         return out
     }
 
@@ -691,10 +723,14 @@ final class NeteaseAPI: ObservableObject {
     /// 业务结果（含 301 需要登录、无版权 / 无地址）以 `NeteasePlaybackAttempt` 返回；
     /// 网络 / 响应异常向上抛出，由调用方按瞬时失败重试。
     func fetchPlayback(id: String, level: String) async throws -> NeteasePlaybackAttempt {
+        // 不壓縮優先：无损以上檔位必須要求 flac 編碼，
+        // 寫死 aac 會讓接口回傳有損 m4a，等於白選無損。
+        let losslessLevels: Set<String> = ["lossless", "hires", "jyeffect", "sky", "jymaster"]
+        let encodeType = losslessLevels.contains(level.lowercased()) ? "flac" : "aac"
         let data = try await apiGet("/api/song/enhance/player/url/v1", query: [
             "ids": "[\(id)]",
             "level": level,
-            "encodeType": "aac",
+            "encodeType": encodeType,
             "timestamp": "\(nowMs())"
         ])
         let code = intValue(data["code"]) ?? -1
@@ -709,6 +745,7 @@ final class NeteaseAPI: ObservableObject {
                 level: Self.cleanPlaybackString(obj["level"]),
                 type: Self.cleanPlaybackString(obj["type"]),
                 bitrateKbps: Self.playbackBitrateKbps(obj),
+                sampleRateHz: Self.playbackSampleRateHz(obj),
                 isPreview: Self.hasPreviewInfo(obj)
             )
             return .success(stream)
@@ -759,6 +796,13 @@ final class NeteaseAPI: ObservableObject {
                 let kbps = raw >= 10_000 ? raw / 1_000 : raw
                 if kbps > 0 { return kbps }
             }
+        }
+        return nil
+    }
+
+    private static func playbackSampleRateHz(_ obj: [String: Any]) -> Int? {
+        for key in ["sr", "sampleRate", "samplingRate"] {
+            if let raw = intFromAny(obj[key]), raw > 0 { return raw }
         }
         return nil
     }

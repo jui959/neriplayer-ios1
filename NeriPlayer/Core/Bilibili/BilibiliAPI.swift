@@ -14,6 +14,14 @@ final class BilibiliAPI: ObservableObject {
     static let shared = BilibiliAPI()
 
     let auth = BilibiliAuth()
+
+    /// 允許多聲道音軌（Dolby 全景聲等）。預設關：多聲道 m4s 下混到
+    /// 立體聲時置中人聲可能被壓掉（「只有音樂沒有歌聲」），故預設只選
+    /// 最高碼率的立體聲軌（Hi-Res FLAC 立體聲可選）；開啟後多聲道
+    /// 軌排在立體聲 AAC 之前（仍次於立體聲 FLAC）。
+    @Published var allowMultichannelAudio: Bool {
+        didSet { UserDefaults.standard.set(allowMultichannelAudio, forKey: "bili_allow_multichannel") }
+    }
     private let session = URLSession.shared
     private var mixinKey: String?
     private var mixinFetchedAt: Date?
@@ -30,6 +38,7 @@ final class BilibiliAPI: ObservableObject {
     ]
 
     private init() {
+        allowMultichannelAudio = UserDefaults.standard.bool(forKey: "bili_allow_multichannel")
         // 把 auth 的变化转发给观察 BilibiliAPI 的视图
         auth.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in self?.objectWillChange.send() }
@@ -67,7 +76,7 @@ final class BilibiliAPI: ObservableObject {
     /// 解析 B站视频的 cid 与音频流候选 URL（主地址 + 备用地址，按 CDN 优先级排序）。
     /// 对齐原版 BiliClient.getAllAudioStreams：DASH 音轨（含 dolby / flac 兜底），空音轨重试 3 次，
     /// 仍为空则退回 html5/mp4 整段流。
-    func resolveStreams(bvid: String, cid: String? = nil) async throws -> (cid: String?, urls: [String]) {
+    func resolveStreams(bvid: String, cid: String? = nil) async throws -> (cid: String?, urls: [String], qualityLabel: String?) {
         // 不传 cid 时用明文 pagelist（无需 wbi 签名，实测约 0.09s）
         var realCid = (cid ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if realCid.isEmpty {
@@ -87,8 +96,8 @@ final class BilibiliAPI: ObservableObject {
                 throw BiliError.server("B站播放地址响应为空")
             }
             lastData = d
-            let urls = Self.extractAudioURLs(d)
-            if !urls.isEmpty { return (realCid, urls) }
+            let stream = Self.extractAudioStream(d, allowMultichannel: allowMultichannelAudio)
+            if !stream.urls.isEmpty { return (realCid, stream.urls, stream.qualityLabel) }
             if attempt < 2 {
                 try? await Task.sleep(nanoseconds: UInt64(250 * (attempt + 1)) * 1_000_000)
             }
@@ -99,59 +108,103 @@ final class BilibiliAPI: ObservableObject {
             "otype": "json", "platform": "html5", "high_quality": "1"
         ]), let d = html5["data"] as? [String: Any] {
             let urls = Self.extractDurlURLs(d)
-            if !urls.isEmpty { return (realCid, urls) }
+            if !urls.isEmpty { return (realCid, urls, "B站整段流") }
         }
         if let data = lastData {
             let urls = Self.extractDurlURLs(data)
-            if !urls.isEmpty { return (realCid, urls) }
+            if !urls.isEmpty { return (realCid, urls, "B站整段流") }
         }
         throw BiliError.server("该视频没有可用的音频流（可能需要大会员或充电）")
     }
 
-    /// 对齐原版 PlayOptions：DASH + Dolby（fnval = 16 | 256）、otype=json、platform=pc。
+    /// 最高音質請求：fnval=4048（DASH + Dolby + Hi-Res 等全部音軌格式），
+    /// 只請求 272 拿不到 Hi-Res FLAC 軌，等於主動壓縮降級。
     static func dashPlayParams(bvid: String, cid: String) -> [String: String] {
         [
-            "bvid": bvid, "cid": cid, "fnval": "272", "fnver": "0", "fourk": "0",
+            "bvid": bvid, "cid": cid, "fnval": "4048", "fnver": "0", "fourk": "1",
             "otype": "json", "platform": "pc"
         ]
     }
 
-    /// 提取 DASH 音频流（dash.audio → dolby.audio → flac.audio），返回主地址 + 备份地址。
-    /// 排序：標準立體聲 AAC（id 30280/30232/30216、codecs mp4a）優先、帶寬高者優先；
-    /// Dolby 全景聲（30250、ec-3）/ Hi-Res（30251、fLaC）等多聲道音軌只作兜底——
-    /// 多聲道 m4s 在 AVPlayer 下混到立體聲時，置中的人聲（中置聲道）可能被壓掉甚至消失，
-    /// 表現為「只有音樂沒有歌聲」，故不能只按帶寬選最高的那條。
-    static func extractAudioURLs(_ data: [String: Any]) -> [String] {
-        guard let dash = data["dash"] as? [String: Any] else { return [] }
+    /// 提取 DASH 音频流（dash.audio + dolby.audio + flac.audio 全部候選一起排序，
+    /// 舊版只在 dash.audio 為空時才看 dolby/flac，Hi-Res 永遠選不到）。
+    /// 最高音質、不壓縮優先，但避開「無人聲」坑，排序層級：
+    ///   0 立體聲 FLAC（Hi-Res，id 30251 / codecs fLaC）——無損且立體聲
+    ///   1 多聲道（Dolby 全景聲 30250 / ec-3）——僅 allowMultichannel 時在此層，
+    ///     否則排最後兜底：下混立體聲可能壓掉置中人聲
+    ///   2 標準立體聲 AAC（30280/30232/30216、mp4a），層內碼率最高者優先
+    ///   3 其他音軌
+    /// 回傳主地址 + 備份地址與實際音質標籤（播放頁顯示，確認沒被壓縮降級）。
+    static func extractAudioStream(_ data: [String: Any],
+                                   allowMultichannel: Bool) -> (urls: [String], qualityLabel: String?) {
+        guard let dash = data["dash"] as? [String: Any] else { return ([], nil) }
         var tracks = dash["audio"] as? [[String: Any]] ?? []
-        if tracks.isEmpty, let dolby = dash["dolby"] as? [String: Any],
+        if let dolby = dash["dolby"] as? [String: Any],
            let audios = dolby["audio"] as? [[String: Any]] {
-            tracks = audios
+            tracks += audios
         }
-        if tracks.isEmpty, let flac = dash["flac"] as? [String: Any],
+        if let flac = dash["flac"] as? [String: Any],
            let audio = flac["audio"] as? [String: Any] {
-            tracks = [audio]
+            tracks.append(audio)
         }
-        func isStandardStereoAAC(_ track: [String: Any]) -> Bool {
+        // 同一音軌可能在 dash.audio 與 dolby/flac 區塊重複出現，以 id 去重
+        var seenIds = Set<Int>()
+        tracks = tracks.filter { track in
             let id = (track["id"] as? NSNumber)?.intValue ?? 0
-            if [30280, 30232, 30216].contains(id) { return true }
+            if id == 0 { return true }
+            return seenIds.insert(id).inserted
+        }
+
+        func tier(_ track: [String: Any]) -> Int {
+            let id = (track["id"] as? NSNumber)?.intValue ?? 0
             let codecs = (track["codecs"] as? String ?? "").lowercased()
-            return codecs.hasPrefix("mp4a") && ![30250, 30251].contains(id)
+            let mime = (track["mimeType"] as? String ?? track["mime_type"] as? String ?? "").lowercased()
+            if id == 30251 || codecs.hasPrefix("flac") || mime.contains("flac") { return 0 }
+            let isMultichannel = id == 30250 || codecs.hasPrefix("ec-3") || codecs.hasPrefix("ac-3")
+            if isMultichannel { return allowMultichannel ? 1 : 4 }
+            if [30280, 30232, 30216].contains(id) || codecs.hasPrefix("mp4a") { return 2 }
+            return 3
+        }
+        func bandwidth(_ track: [String: Any]) -> Int64 {
+            (track["bandwidth"] as? NSNumber)?.int64Value ?? 0
         }
         let sorted = tracks.sorted { a, b in
-            let sa = isStandardStereoAAC(a), sb = isStandardStereoAAC(b)
-            if sa != sb { return sa }
-            let ba = (a["bandwidth"] as? NSNumber)?.int64Value ?? 0
-            let bb = (b["bandwidth"] as? NSNumber)?.int64Value ?? 0
-            return ba > bb
+            let ta = tier(a), tb = tier(b)
+            if ta != tb { return ta < tb }
+            return bandwidth(a) > bandwidth(b)
         }
         for track in sorted {
             let primary = (track["baseUrl"] as? String) ?? (track["base_url"] as? String)
             let backups = (track["backupUrl"] as? [String]) ?? (track["backup_url"] as? [String]) ?? []
             let urls = streamURLs(primary: primary, backups: backups)
-            if !urls.isEmpty { return urls }
+            if !urls.isEmpty { return (urls, qualityLabel(for: track)) }
         }
-        return []
+        return ([], nil)
+    }
+
+    /// B 站音軌的實際音質標籤，例：「Hi-Res FLAC · 1411kbps」「AAC · 192kbps」。
+    static func qualityLabel(for track: [String: Any]) -> String {
+        let id = (track["id"] as? NSNumber)?.intValue ?? 0
+        let codecs = (track["codecs"] as? String ?? "").lowercased()
+        let kbps = Int(((track["bandwidth"] as? NSNumber)?.int64Value ?? 0) / 1000)
+        let name: String
+        if id == 30251 || codecs.hasPrefix("flac") {
+            name = "Hi-Res FLAC 无损"
+        } else if id == 30250 || codecs.hasPrefix("ec-3") {
+            name = "Dolby 全景声"
+        } else if codecs.hasPrefix("mp4a") || [30280, 30232, 30216].contains(id) {
+            name = "AAC"
+        } else if !codecs.isEmpty {
+            name = codecs.uppercased()
+        } else {
+            name = "B站音源"
+        }
+        return kbps > 0 ? "\(name) · \(kbps)kbps" : name
+    }
+
+    /// 兼容舊接口：只返回 URL 列表（預設不允許多聲道）。
+    static func extractAudioURLs(_ data: [String: Any]) -> [String] {
+        extractAudioStream(data, allowMultichannel: false).urls
     }
 
     static func extractDurlURLs(_ data: [String: Any]) -> [String] {

@@ -212,6 +212,9 @@ struct DownloadsView: View {
                     .font(.caption2).foregroundStyle(.secondary)
                 Text(item.sourceLabel ?? SourceRegistry.displayName(item.track.channelId))
                     .font(.caption2).foregroundStyle(.tertiary)
+                if let quality = item.qualityLabel, !quality.isEmpty {
+                    Text(quality).font(.caption2).foregroundStyle(.tertiary)
+                }
             }
         }
     }

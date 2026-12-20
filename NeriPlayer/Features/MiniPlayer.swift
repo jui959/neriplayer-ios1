@@ -83,6 +83,15 @@ struct MiniPlayer: View {
                             .padding(.vertical, 1)
                             .background(Color.pink.opacity(0.14), in: Capsule())
                     }
+                    if let quality = app.activeQualityLabel, !quality.isEmpty {
+                        Text(quality)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.accentColor)
+                            .lineLimit(1)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    }
                     if let notice = app.activeAudioNotice, !notice.isEmpty {
                         Text(notice)
                             .font(.system(size: 9, weight: .medium))
