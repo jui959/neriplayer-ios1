@@ -250,6 +250,18 @@ struct SettingsView: View {
                     }
                 }
 
+                // MARK: 通話降音量
+                Section("通話") {
+                    Toggle(isOn: Binding(
+                        get: { app.engine.duckOnCallEnabled },
+                        set: { app.engine.duckOnCallEnabled = $0 }
+                    )) {
+                        Label("通話時降低音量", systemImage: "phone.fill")
+                    }
+                    Text("講電話（或 Siri、鬧鐘等中斷）期間自動把音樂降到約 20% 音量，結束後恢復原本音量並自動續播。純本機行為，不會影響一起聽房間其他成員。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
                 // MARK: 音效
                 Section("音效 / 10 段均衡器") {
                     Toggle("启用均衡器", isOn: $eqEnabled)

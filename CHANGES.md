@@ -137,3 +137,20 @@ push 到 main 後 Actions 會自動編譯未簽名 IPA，再用 AltStore 安裝�
   cwuom/NeriPlayer 對齊；Spotify 為 iOS 版新增（upstream 無此來源），
   設計沿用 upstream 換源概念；已知落差（逐字高亮、Subsonic/同步等）
   已記錄，未擴大範圍。
+
+## 6. 通話時降低音量（新增）
+
+- 講電話期間音樂自動降到使用者音量的約 20%，通話結束恢復原音量；
+  用 CallKit `CXCallObserver` 偵測通話開始/結束，配合
+  `AVAudioSession.interruptionNotification`（Siri/鬧鐘等中斷）與
+  `secondaryAudioShouldBeSilencedHint`。
+- 使用者音量與實際輸出音量分開：降音量只乘倍率，不覆蓋使用者設定；
+  音量變化有平滑 ramp，切歌/手動調音量都以有效音量為準。
+- 系統中斷把播放器暫停時，結束且 `shouldResume`（或通話結束）且原本
+  在播，會自動恢復本機播放。
+- 純本機行為：不觸發一起聽暫停/播放同步，房間其他成員不受影響。
+- 設定頁新增「通話」區開關「通話時降低音量」，預設開啟
+  （UserDefaults `duck_on_call_enabled`）。
+- 說明：`.duckOthers` 是讓其他 App 降音量，不適用於本 App 被電話
+  中斷的情況，故採 CXCallObserver + 中斷通知實作。
+- 誠實註明：環境無 Xcode，未經編譯驗證；已檢查 iOS 16 API 與括號平衡。

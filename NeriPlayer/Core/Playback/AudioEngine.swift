@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import CallKit
 import Combine
 
 /// Playback engine wrapping AVPlayer. No USB exclusive / bit-perfect (removed for iOS).
@@ -12,7 +13,19 @@ final class AudioEngine: ObservableObject {
     @Published var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var currentTrack: Track?
+    /// 使用者設定的音量（0...1）。通話降音量只影響實際輸出（effectiveVolume），
+    /// 不覆蓋這個值，通話結束後恢復到使用者原本的音量。
     @Published var volume: Float = 1.0
+    /// 通話／Siri／鬧鐘等中斷期間是否自動降低音樂音量（預設開啟）。
+    @Published var duckOnCallEnabled: Bool =
+        UserDefaults.standard.object(forKey: "duck_on_call_enabled") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(duckOnCallEnabled, forKey: "duck_on_call_enabled")
+            if !duckOnCallEnabled { setDucked(false) }
+        }
+    }
+    /// 目前是否處於降音量狀態（通話中或音訊被中斷）。
+    @Published private(set) var isDucked = false
     @Published private(set) var eqEnabled = false
     @Published var eqBands: [Float] = Array(repeating: 0, count: 10) {
         didSet { applyEQ() }
@@ -35,6 +48,21 @@ final class AudioEngine: ObservableObject {
     /// Suppresses sync-driven seeks triggering control events back to the server.
     var applyRemoteChange = false
 
+    // MARK: - 通話降音量（ducking）
+    /// 降音量倍率：通話期間輸出為使用者音量的 20%。
+    private static let duckFactor: Float = 0.2
+    private let callObserver = CXCallObserver()
+    private var interruptionObserver: NSObjectProtocol?
+    private var silenceHintObservation: NSKeyValueObservation?
+    /// 中斷開始前是否正在播放；中斷結束且系統允許恢復時據此自動續播。
+    private var wasPlayingBeforeInterruption = false
+    private var volumeRampTask: Task<Void, Never>?
+
+    /// 實際輸出音量 = 使用者音量 ×（降音量中 ? 0.2 : 1）。
+    private var effectiveVolume: Float {
+        volume * (isDucked ? Self.duckFactor : 1)
+    }
+
     init() {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
@@ -43,6 +71,91 @@ final class AudioEngine: ObservableObject {
             print("AudioSession setup failed: \(error)")
         }
         setupEQ()
+        setupCallDucking()
+    }
+
+    /// 通話降音量是純本機行為：不通知 coordinator、不觸發一起聽的暫停同步，
+    /// 房間其他成員不受影響；中斷造成本機被系統暫停時也只在本機恢復。
+    private func setupCallDucking() {
+        callObserver.setDelegate(self, queue: .main)
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+                .contains(.shouldResume)
+            Task { @MainActor in
+                self.handleInterruption(type: type, shouldResume: shouldResume)
+            }
+        }
+        // Siri／其他 App 要求本 App 靜音或降低音量時（secondaryAudioShouldBeSilencedHint）
+        silenceHintObservation = AVAudioSession.sharedInstance()
+            .observe(\.secondaryAudioShouldBeSilencedHint, options: [.new]) { [weak self] session, _ in
+                let hint = session.secondaryAudioShouldBeSilencedHint
+                Task { @MainActor in
+                    guard let self, self.duckOnCallEnabled else { return }
+                    if hint {
+                        self.setDucked(true)
+                    } else if !self.hasActiveCall {
+                        self.setDucked(false)
+                    }
+                }
+            }
+    }
+
+    private var hasActiveCall: Bool {
+        callObserver.calls.contains { !$0.hasEnded }
+    }
+
+    private func handleInterruption(type: AVAudioSession.InterruptionType, shouldResume: Bool) {
+        switch type {
+        case .began:
+            wasPlayingBeforeInterruption = isPlaying
+            if duckOnCallEnabled { setDucked(true) }
+        case .ended:
+            if !hasActiveCall { setDucked(false) }
+            // 系統中斷期間 AVPlayer 會被系統暫停；結束且允許恢復、原本在播時自動續播。
+            // 只恢復本機播放，不送一起聽同步（房間狀態本來就沒被改動）。
+            if shouldResume && wasPlayingBeforeInterruption {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                player?.play()
+                isPlaying = true
+            }
+            wasPlayingBeforeInterruption = false
+        @unknown default:
+            break
+        }
+    }
+
+    private func setDucked(_ ducked: Bool) {
+        guard isDucked != ducked else { return }
+        isDucked = ducked
+        rampPlayerVolume(to: effectiveVolume)
+    }
+
+    /// 平滑調整輸出音量，避免突然變大聲／變小聲。
+    private func rampPlayerVolume(to target: Float) {
+        volumeRampTask?.cancel()
+        guard let player else { return }
+        let start = player.volume
+        guard abs(start - target) > 0.01 else {
+            player.volume = target
+            return
+        }
+        volumeRampTask = Task { @MainActor [weak self] in
+            let steps = 10
+            for step in 1...steps {
+                if Task.isCancelled { return }
+                try? await Task.sleep(nanoseconds: 40_000_000)
+                guard let self, let player = self.player else { return }
+                player.volume = start + (target - start) * Float(step) / Float(steps)
+            }
+        }
     }
 
     deinit {
@@ -99,7 +212,7 @@ final class AudioEngine: ObservableObject {
         reportedFailure = false
         let item = Self.makePlayerItem(url: playerItemURL)
         let player = AVPlayer(playerItem: item)
-        player.volume = volume
+        player.volume = effectiveVolume
         player.automaticallyWaitsToMinimizeStalling = true
 
         self.player = player
@@ -256,10 +369,37 @@ final class AudioEngine: ObservableObject {
 
     func setVolume(_ value: Float) {
         volume = value
-        player?.volume = value
+        volumeRampTask?.cancel()
+        player?.volume = effectiveVolume
     }
 
     var positionMs: Int64 { Int64(currentTime * 1000) }
+}
+
+// MARK: - CXCallObserverDelegate（通話降音量）
+
+extension AudioEngine: CXCallObserverDelegate {
+    nonisolated func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
+        let hasActive = callObserver.calls.contains { !$0.hasEnded }
+        Task { @MainActor in
+            if hasActive {
+                if self.duckOnCallEnabled {
+                    self.wasPlayingBeforeInterruption = self.isPlaying
+                    self.setDucked(true)
+                }
+            } else {
+                self.setDucked(false)
+                // 通話結束：若音樂被系統中斷暫停且原本在播，恢復本機播放與原音量。
+                // 純本機行為，不觸發一起聽暫停／播放同步。
+                if self.wasPlayingBeforeInterruption && self.player?.rate == 0 {
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                    self.player?.play()
+                    self.isPlaying = true
+                }
+                self.wasPlayingBeforeInterruption = false
+            }
+        }
+    }
 }
 
 /// 播放流请求头判定（对齐安卓原版 ConditionalHttpDataSourceFactory / BiliStreamUrls）
