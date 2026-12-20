@@ -73,7 +73,7 @@ struct DLNACastView: View {
                     }
                 }
                 .disabled(caster.isSearching || inRoom)
-                ForEach(caster.devices) { device in
+                ForEach(caster.devices, id: \.id) { device in
                     Button {
                         caster.selectedDevice = device
                     } label: {
