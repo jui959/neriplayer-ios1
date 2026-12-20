@@ -100,6 +100,20 @@ struct SpotifyError: LocalizedError {
 
     let kind: Kind
 
+    /// API 錯誤的 HTTP 狀態碼（非 API 錯誤回 nil），供 UI 明確顯示。
+    var httpStatus: Int? {
+        if case .api(let code, _) = kind { return code }
+        return nil
+    }
+
+    /// Spotify 回傳的原始 message（非 API 錯誤回 nil）。
+    var apiMessage: String? {
+        if case .api(_, let message) = kind { return message }
+        return nil
+    }
+
+    var isForbidden: Bool { httpStatus == 403 }
+
     var errorDescription: String? {
         switch kind {
         case .notConfigured:
@@ -176,6 +190,13 @@ final class SpotifyAPI: ObservableObject {
     static let redirectURI = "neriplayer://spotify-callback"
     static let callbackScheme = "neriplayer"
 
+    /// 收藏同步需要的寫入權限；舊授權缺這些 scope 時 API 會回 403。
+    static let libraryModifyScope = "user-library-modify"
+    static let playlistModifyScopes = ["playlist-modify-public", "playlist-modify-private"]
+    static let requiredModifyScopes = [libraryModifyScope] + playlistModifyScopes
+
+    private static let grantedScopesDefaultsKey = "spotify_granted_scopes"
+
     private static let scopes = [
         "user-read-private",
         "user-read-email",
@@ -200,6 +221,16 @@ final class SpotifyAPI: ObservableObject {
     @Published private(set) var profile: SpotifyUserProfile?
     @Published private(set) var remotePlayback: SpotifyRemotePlayback?
     @Published private(set) var isAuthorizing = false
+    /// 最近一次 token 回應實際授予的 scope（存 UserDefaults）。
+    /// 舊版本登入的使用者此值為空，視為授權範圍未知/可能不足。
+    @Published private(set) var grantedScopes: Set<String> = []
+
+    /// 缺少的收藏同步寫入權限（授權範圍未知時回傳全部三個）。
+    var missingModifyScopes: [String] {
+        Self.requiredModifyScopes.filter { !grantedScopes.contains($0) }
+    }
+
+    var hasCompleteModifyScopes: Bool { missingModifyScopes.isEmpty }
 
     private let session = URLSession.shared
     private let presenter = SpotifyAuthPresenter()
@@ -215,6 +246,9 @@ final class SpotifyAPI: ObservableObject {
             accessTokenExpiry = Date(timeIntervalSince1970: ts)
         }
         isConnected = SpotifyKeychain.get("refresh_token") != nil || accessToken != nil
+        if let raw = UserDefaults.standard.string(forKey: Self.grantedScopesDefaultsKey) {
+            grantedScopes = Set(raw.split(separator: " ").map(String.init))
+        }
     }
 
     var hasClientId: Bool {
@@ -243,7 +277,10 @@ final class SpotifyAPI: ObservableObject {
             URLQueryItem(name: "scope", value: Self.scopes),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "code_challenge", value: challenge),
-            URLQueryItem(name: "state", value: state)
+            URLQueryItem(name: "state", value: state),
+            // 重新授權時強制顯示同意頁，確保新增的寫入 scope 被授予，
+            // 而不是沿用舊授權直接跳回。
+            URLQueryItem(name: "show_dialog", value: "true")
         ]
         guard let authURL = components.url else {
             throw SpotifyError(kind: .network("授權網址組裝失敗"))
@@ -298,6 +335,15 @@ final class SpotifyAPI: ObservableObject {
         profile = nil
         remotePlayback = nil
         isConnected = false
+        grantedScopes = []
+        UserDefaults.standard.removeObject(forKey: Self.grantedScopesDefaultsKey)
+    }
+
+    /// 一鍵重新授權：登出舊 token 後重新登入（保留 Client ID），
+    /// 用於舊授權缺少 user-library-modify / playlist-modify-* scope 時。
+    func reauthorize() async throws {
+        disconnect()
+        try await connect()
     }
 
     private func exchangeCode(_ code: String, verifier: String, clientId cid: String) async throws {
@@ -335,6 +381,10 @@ final class SpotifyAPI: ObservableObject {
         // Spotify 可能輪換 refresh_token，有回傳就更新
         if let refresh = json["refresh_token"] as? String, !refresh.isEmpty {
             SpotifyKeychain.set(refresh, for: "refresh_token")
+        }
+        if let scope = json["scope"] as? String, !scope.isEmpty {
+            grantedScopes = Set(scope.split(separator: " ").map(String.init))
+            UserDefaults.standard.set(scope, forKey: Self.grantedScopesDefaultsKey)
         }
         if let expiresIn = (json["expires_in"] as? NSNumber)?.doubleValue {
             let expiry = Date().addingTimeInterval(expiresIn)
@@ -419,7 +469,9 @@ final class SpotifyAPI: ObservableObject {
                 throw SpotifyError(kind: .noDevice)
             }
             if status == 403 {
-                throw SpotifyError(kind: .api(status, "Spotify 開發模式限制：官方編輯歌單等內容無法讀取，請改開自己建立的歌單或用搜尋"))
+                // 保留 Spotify 原始 message，讓 UI 能分辨是權限不足、
+                // 開發模式限制還是其他原因，不要用模糊提示蓋掉。
+                throw SpotifyError(kind: .api(status, message))
             }
             if status == 401 {
                 isConnected = false

@@ -973,20 +973,35 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Spotify 同步失敗提示：包含實際 HTTP 狀態與 Spotify message；
+    /// 403 明確指向重新授權，不要只給模糊提示。
+    private func spotifySyncFailureMessage(action: String, error: Error) -> String {
+        if let spotifyError = error as? SpotifyError, spotifyError.isForbidden {
+            let detail = spotifyError.apiMessage ?? "Forbidden"
+            return "本地收藏已更新，但\(action)失敗（HTTP 403：\(detail)）。權限不足，請到設定頁重新授權 Spotify"
+        }
+        return "本地收藏已更新，但\(action)失敗：\(error.localizedDescription)"
+    }
+
     /// 同步到來源帳號；失敗只提示，本地收藏不受影響。
+    /// 提示會講清楚同步到哪個帳號：只有 Spotify 來源歌曲才會進
+    /// Spotify「已按讚的歌曲」，網易雲歌曲同步到網易雲，其他來源只存本機。
     private func syncLikeToSource(origin: Track, liked: Bool) {
         switch origin.channelId {
         case SourceRegistry.neteaseId:
             guard netease.isLoggedIn else {
                 statusMessage = liked
-                    ? "已加入我喜歡（本機）；登入網易雲後可同步到帳號"
-                    : "已從我喜歡移除（本機）"
+                    ? "已加入我喜歡（本機）；這首是網易雲歌曲，登入網易雲後可同步到網易雲「我喜歡的音樂」，不會加入 Spotify"
+                    : "已從我喜歡移除（本機）；這首是網易雲歌曲，不會影響 Spotify"
                 return
             }
             Task { [weak self] in
                 guard let self else { return }
                 do {
                     try await netease.setLiked(songId: origin.audioId, like: liked)
+                    statusMessage = liked
+                        ? "已同步到網易雲「我喜歡的音樂」"
+                        : "已從網易雲「我喜歡的音樂」移除"
                 } catch {
                     statusMessage = "本地收藏已更新，但同步到網易雲失敗：\(error.localizedDescription)"
                 }
@@ -994,21 +1009,28 @@ final class AppCoordinator: ObservableObject {
         case SourceRegistry.spotifyId:
             guard spotify.isConnected else {
                 statusMessage = liked
-                    ? "已加入我喜歡（本機）；連結 Spotify 後可同步到帳號"
-                    : "已從我喜歡移除（本機）"
+                    ? "已加入我喜歡（本機）；連結 Spotify 後可同步到 Spotify「已按讚的歌曲」"
+                    : "已從我喜歡移除（本機）；尚未連結 Spotify，未同步移除"
                 return
             }
             Task { [weak self] in
                 guard let self else { return }
                 do {
                     try await spotify.setSavedTrack(id: origin.audioId, saved: liked)
+                    statusMessage = liked
+                        ? "已同步到 Spotify 已按讚的歌曲"
+                        : "已從 Spotify 已按讚的歌曲移除"
                 } catch {
-                    statusMessage = "本地收藏已更新，但同步到 Spotify 失敗（若是權限不足，請到設定頁登出 Spotify 後重新登入授權）"
+                    statusMessage = spotifySyncFailureMessage(
+                        action: liked ? "同步到 Spotify 已按讚的歌曲" : "從 Spotify 已按讚的歌曲移除",
+                        error: error)
                 }
             }
         default:
-            // B站 / YouTube / 本地：只存本地收藏
-            break
+            // B站 / YouTube / 本地 / Subsonic：只存本地收藏，講清楚不會進 Spotify
+            statusMessage = liked
+                ? "已加入我喜歡（本機）；這首不是 Spotify 歌曲，不會加入 Spotify 已按讚的歌曲"
+                : "已從我喜歡移除（本機）；這首不是 Spotify 歌曲，不會影響 Spotify"
         }
     }
 
@@ -1116,25 +1138,32 @@ final class AppCoordinator: ObservableObject {
     private func syncFavoritePlaylist(_ favorite: FavoritePlaylist, favorite nowFavorite: Bool) {
         switch favorite.source {
         case SourceRegistry.neteaseId:
-            guard netease.isLoggedIn, let pid = Int64(favorite.playlistId) else {
-                if nowFavorite {
-                    statusMessage = "已收藏歌單（本機）；登入網易雲後可同步到帳號"
-                }
+            guard let pid = Int64(favorite.playlistId) else {
+                statusMessage = "已收藏歌單（本機）；歌單 id 無效，未同步到網易雲"
+                return
+            }
+            guard netease.isLoggedIn else {
+                statusMessage = nowFavorite
+                    ? "已收藏歌單（本機）；登入網易雲後可同步到網易雲帳號，不會同步到 Spotify"
+                    : "已取消收藏歌單（本機）；尚未登入網易雲，未同步取消"
                 return
             }
             Task { [weak self] in
                 guard let self else { return }
                 do {
                     try await netease.subscribePlaylist(id: pid, subscribe: nowFavorite)
+                    statusMessage = nowFavorite
+                        ? "已同步收藏到網易雲帳號"
+                        : "已同步取消網易雲帳號的歌單收藏"
                 } catch {
                     statusMessage = "本地收藏已更新，但同步到網易雲失敗：\(error.localizedDescription)"
                 }
             }
         case SourceRegistry.spotifyId:
             guard spotify.isConnected else {
-                if nowFavorite {
-                    statusMessage = "已收藏歌單（本機）；連結 Spotify 後可同步到帳號"
-                }
+                statusMessage = nowFavorite
+                    ? "已收藏歌單（本機）；連結 Spotify 後可同步到 Spotify 帳號"
+                    : "已取消收藏歌單（本機）；尚未連結 Spotify，未同步取消"
                 return
             }
             Task { [weak self] in
@@ -1142,12 +1171,19 @@ final class AppCoordinator: ObservableObject {
                 do {
                     try await spotify.setPlaylistFollowed(id: favorite.playlistId,
                                                           followed: nowFavorite)
+                    statusMessage = nowFavorite
+                        ? "已同步收藏到 Spotify 帳號"
+                        : "已同步取消 Spotify 帳號的歌單收藏"
                 } catch {
-                    statusMessage = "本地收藏已更新，但同步到 Spotify 失敗（若是權限不足，請到設定頁登出 Spotify 後重新登入授權）"
+                    statusMessage = spotifySyncFailureMessage(
+                        action: nowFavorite ? "同步收藏歌單到 Spotify" : "同步取消 Spotify 歌單收藏",
+                        error: error)
                 }
             }
         default:
-            break
+            statusMessage = nowFavorite
+                ? "已收藏歌單（本機）；此來源不支援帳號同步"
+                : "已取消收藏歌單（本機）"
         }
     }
 

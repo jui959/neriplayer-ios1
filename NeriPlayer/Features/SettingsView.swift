@@ -175,6 +175,42 @@ struct SettingsView: View {
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
                         }
+                        if app.spotify.hasCompleteModifyScopes {
+                            Label("授權完整：愛心可同步到 Spotify 已按讚的歌曲，歌單可同步收藏",
+                                  systemImage: "checkmark.seal.fill")
+                                .font(.caption).foregroundStyle(.green)
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Label("權限不足，請登出後重新登入授權",
+                                      systemImage: "exclamationmark.triangle.fill")
+                                    .font(.subheadline.bold()).foregroundStyle(.orange)
+                                Text(app.spotify.grantedScopes.isEmpty
+                                     ? "目前是舊版登入授權，無法確認收藏同步權限；按愛心可能只存本機、進不了 Spotify 已按讚的歌曲。重新授權後即可同步（Client ID 會保留）。"
+                                     : "缺少權限：\(app.spotify.missingModifyScopes.joined(separator: ", "))。按愛心／收藏歌單可能只存本機、同步不到 Spotify。重新授權後即可同步（Client ID 會保留）。")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Button {
+                                    spotifyBusy = true
+                                    Task {
+                                        do {
+                                            try await app.spotify.reauthorize()
+                                            app.statusMessage = app.spotify.hasCompleteModifyScopes
+                                                ? "Spotify 重新授權完成，愛心可同步到已按讚的歌曲"
+                                                : "Spotify 已重新登入，但權限仍不完整，請再試一次重新授權"
+                                        } catch {
+                                            app.statusMessage = "Spotify 重新授權失敗：\(error.localizedDescription)"
+                                        }
+                                        spotifyBusy = false
+                                    }
+                                } label: {
+                                    if spotifyBusy {
+                                        ProgressView()
+                                    } else {
+                                        Label("一鍵重新授權 Spotify", systemImage: "arrow.triangle.2.circlepath")
+                                    }
+                                }
+                                .disabled(spotifyBusy)
+                            }
+                        }
                         Button("登出 Spotify", role: .destructive) {
                             app.spotify.disconnect()
                             app.statusMessage = "已登出 Spotify"

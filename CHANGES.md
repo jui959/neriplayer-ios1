@@ -298,3 +298,25 @@ GitHub/WebDAV 同步、離線下載管理、播放統計/聽歌報告、評論�
 歌詞/換源；投送、Subsonic、同步、下載、統計皆個人行為，
 不同步房間。環境無 Xcode，未編譯驗證，以 GitHub Actions 為準；
 CarPlay/小組件/Live Activity/DLNA/Subsonic/雲盤/評論需實機實測。
+
+## 12. Spotify 最愛同步體驗修正（權限狀態與明確提示）
+
+- 登入/刷新 token 回應的 `scope` 欄位存入 UserDefaults
+  （`spotify_granted_scopes`）；設定頁 Spotify 區塊顯示授權狀態：
+  缺 `user-library-modify` 或 `playlist-modify-public/private`
+  （含舊版登入授權範圍未知）時明顯提示「權限不足，請登出後
+  重新登入授權」，並提供「一鍵重新授權 Spotify」按鈕
+  （登出舊 token＋重新登入，保留 Client ID；授權頁加
+  `show_dialog=true` 強制顯示同意頁，確保新增寫入 scope 被授予）。
+  授權完整時顯示可同步已按讚歌曲與收藏歌單。
+- 愛心同步成功顯示「已同步到 Spotify 已按讚的歌曲」
+  （移除時顯示已移除）；網易雲同步成功同樣顯示同步到
+  「我喜歡的音樂」。
+- 愛心/收藏歌單同步失敗提示包含實際 HTTP 狀態與 Spotify
+  原始 message（403 不再被模糊提示蓋掉）；403 明確寫
+  「權限不足，請到設定頁重新授權 Spotify」。
+- 非 Spotify 來源歌曲按愛心時提示講清楚同步去向：
+  網易雲歌曲同步到網易雲（未登入只存本機）、B站/YouTube/
+  本地/Subsonic 只存本機，都不會加入 Spotify 已按讚的歌曲。
+- 收藏歌單同步同樣處理成功提示與 403 明確提示；
+  本地收藏行為不變，同步失敗不影響本地收藏，不影響一起聽。
