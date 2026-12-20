@@ -521,6 +521,25 @@ final class NeteaseAPI: ObservableObject {
     }
 
     // MARK: - Lyrics
+    /// 喜歡/取消喜歡一首歌（同步到網易雲「我喜歡的音樂」）。
+    /// 對齊 upstream NeteaseClient.likeSong：weapi /radio/like，
+    /// params: alg=itembased, trackId, like, time=3（+ csrf_token）。
+    func setLiked(songId: String, like: Bool) async throws {
+        guard isLoggedIn else { throw NeteaseError.notLoggedIn }
+        let params: [String: Any] = [
+            "alg": "itembased",
+            "trackId": songId,
+            "like": like,
+            "time": "3",
+            "csrf_token": csrfToken
+        ]
+        let (json, _) = try await weapiRaw(path: "/weapi/radio/like", params: params)
+        let code = intValue(json["code"]) ?? 0
+        guard code == 200 else {
+            throw NeteaseError.apiError(code, message(json))
+        }
+    }
+
     func lyrics(id: String) async throws -> (lrc: String?, yrc: String?, translated: String?) {
         // 必須帶 yv=-1 才會回傳逐字 YRC（舊版沒帶，yrc 永遠是 nil）；
         // kv=-1 取卡拉 OK 歌詞欄位備用。
@@ -718,6 +737,22 @@ final class NeteaseAPI: ObservableObject {
         let data = try await apiGet("/api/song/detail", query: ["ids": "[\(idStrings)]"])
         guard let arr = data["songs"] as? [[String: Any]] else { return [] }
         return arr.compactMap { parseSong($0) }
+    }
+
+    /// 收藏/取消收藏歌單（同步到網易雲帳號的收藏歌單）。
+    /// weapi /playlist/subscribe：t=1 收藏、t=2 取消收藏。
+    func subscribePlaylist(id: Int64, subscribe: Bool) async throws {
+        guard isLoggedIn else { throw NeteaseError.notLoggedIn }
+        let params: [String: Any] = [
+            "id": String(id),
+            "t": subscribe ? 1 : 2,
+            "csrf_token": csrfToken
+        ]
+        let (json, _) = try await weapiRaw(path: "/weapi/playlist/subscribe", params: params)
+        let code = intValue(json["code"]) ?? 0
+        guard code == 200 else {
+            throw NeteaseError.apiError(code, message(json))
+        }
     }
 
     // MARK: - 我的歌单

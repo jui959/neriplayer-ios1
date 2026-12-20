@@ -22,6 +22,13 @@ final class AppCoordinator: ObservableObject {
     }
     /// 首页「继续播放」：最近播放过的网易云队列（本地持久化，最多 6 条）
     @Published var recentPlays: [RecentPlay] = []
+    /// 「我喜歡的歌單」（本地收藏，UserDefaults 持久化；愛心按鈕加入/移除）
+    @Published var likedTracks: [Track] = []
+    /// 收藏歌單（本地持久化；網易雲/Spotify 同步到帳號）
+    @Published var favoritePlaylists: [FavoritePlaylist] = []
+    /// 換源播放的原曲映射：顯示曲目 key（channelId:audioId）→ 原曲（Spotify）。
+    /// 愛心狀態/收藏/同步一律以原曲為準，不因換源變成另一首。
+    private var likedOriginByKey: [String: Track] = [:]
     /// 网易云无完整音源时自动切换 B 站音源（对齐原版 neteaseAutoSourceSwitchEnabled）
     @Published var autoBiliSourceEnabled: Bool = true {
         didSet { UserDefaults.standard.set(autoBiliSourceEnabled, forKey: "netease_auto_bili_source") }
@@ -83,6 +90,18 @@ final class AppCoordinator: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "recent_plays"),
            let items = try? JSONDecoder().decode([RecentPlay].self, from: data) {
             recentPlays = items
+        }
+        if let data = UserDefaults.standard.data(forKey: "liked_tracks"),
+           let items = try? JSONDecoder().decode([Track].self, from: data) {
+            likedTracks = items
+        }
+        if let data = UserDefaults.standard.data(forKey: "favorite_playlists"),
+           let items = try? JSONDecoder().decode([FavoritePlaylist].self, from: data) {
+            favoritePlaylists = items
+        }
+        if let data = UserDefaults.standard.data(forKey: "liked_origin_map"),
+           let map = try? JSONDecoder().decode([String: Track].self, from: data) {
+            likedOriginByKey = map
         }
         if UserDefaults.standard.object(forKey: "netease_auto_bili_source") != nil {
             autoBiliSourceEnabled = UserDefaults.standard.bool(forKey: "netease_auto_bili_source")
@@ -378,6 +397,223 @@ final class AppCoordinator: ObservableObject {
         shuffleEnabled.toggle()
         if ltw.isInRoom {
             ltw.sendPlaybackMode(repeatMode: repeatMode, shuffleEnabled: shuffleEnabled, positionMs: positionMs)
+        }
+    }
+
+    // MARK: - 我喜歡的歌單（愛心收藏）
+    //
+    // 本地收藏一定存（UserDefaults，重開 App 還在，媒體庫可見可播）；
+    // 來源支援時再同步：網易雲 /radio/like、Spotify PUT/DELETE /me/tracks。
+    // 同步失敗只提示，不影響本地收藏。一起聽房間內點愛心只影響自己的
+    // 收藏，不送任何同步訊息給房間。換源播放以原曲（Spotify）為準。
+
+    private func favoriteKey(_ track: Track) -> String {
+        "\(track.channelId):\(track.audioId)"
+    }
+
+    /// 顯示曲目的原曲（Spotify 換源播放時回傳 Spotify 原曲，否則本身）。
+    private func originTrack(for displayed: Track) -> Track {
+        likedOriginByKey[favoriteKey(displayed)] ?? displayed
+    }
+
+    func isLiked(_ displayed: Track) -> Bool {
+        let key = favoriteKey(originTrack(for: displayed))
+        return likedTracks.contains { favoriteKey($0) == key }
+    }
+
+    var isCurrentLiked: Bool {
+        guard let track = currentTrack else { return false }
+        return isLiked(track)
+    }
+
+    func toggleLikeCurrent() {
+        guard let track = currentTrack else { return }
+        toggleLike(track)
+    }
+
+    /// 愛心切換：本地立即生效並持久化，來源同步在背景進行。
+    func toggleLike(_ displayed: Track) {
+        let origin = originTrack(for: displayed)
+        let key = favoriteKey(origin)
+        let nowLiked: Bool
+        if likedTracks.contains(where: { favoriteKey($0) == key }) {
+            likedTracks.removeAll { favoriteKey($0) == key }
+            nowLiked = false
+            statusMessage = "已從我喜歡的歌單移除"
+        } else {
+            var saved = origin
+            // 串流 URL 會過期，不存；播放時重新解析（本地曲目靠 mediaUri）
+            saved.streamUrl = nil
+            saved.streamUrls = nil
+            likedTracks.insert(saved, at: 0)
+            nowLiked = true
+            statusMessage = "已加入我喜歡的歌單"
+        }
+        persistLikedTracks()
+        syncLikeToSource(origin: origin, liked: nowLiked)
+    }
+
+    private func persistLikedTracks() {
+        if let data = try? JSONEncoder().encode(likedTracks) {
+            UserDefaults.standard.set(data, forKey: "liked_tracks")
+        }
+    }
+
+    private func persistLikedOriginMap() {
+        if let data = try? JSONEncoder().encode(likedOriginByKey) {
+            UserDefaults.standard.set(data, forKey: "liked_origin_map")
+        }
+    }
+
+    /// 同步到來源帳號；失敗只提示，本地收藏不受影響。
+    private func syncLikeToSource(origin: Track, liked: Bool) {
+        switch origin.channelId {
+        case SourceRegistry.neteaseId:
+            guard netease.isLoggedIn else {
+                statusMessage = liked
+                    ? "已加入我喜歡（本機）；登入網易雲後可同步到帳號"
+                    : "已從我喜歡移除（本機）"
+                return
+            }
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await netease.setLiked(songId: origin.audioId, like: liked)
+                } catch {
+                    statusMessage = "本地收藏已更新，但同步到網易雲失敗：\(error.localizedDescription)"
+                }
+            }
+        case SourceRegistry.spotifyId:
+            guard spotify.isConnected else {
+                statusMessage = liked
+                    ? "已加入我喜歡（本機）；連結 Spotify 後可同步到帳號"
+                    : "已從我喜歡移除（本機）"
+                return
+            }
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await spotify.setSavedTrack(id: origin.audioId, saved: liked)
+                } catch {
+                    statusMessage = "本地收藏已更新，但同步到 Spotify 失敗（若是權限不足，請到設定頁登出 Spotify 後重新登入授權）"
+                }
+            }
+        default:
+            // B站 / YouTube / 本地：只存本地收藏
+            break
+        }
+    }
+
+    /// 播放「我喜歡的歌單」：Spotify 曲目逐首換源成可本機播放的曲目，
+    /// 其餘來源原樣入列；一起聽房間內同步換源後佇列，成員都能播。
+    func playLikedTracks(startAt index: Int = 0) async {
+        guard !likedTracks.isEmpty else { return }
+        var converted: [Track] = []
+        var startConvertedIndex: Int?
+        for (i, track) in likedTracks.enumerated() {
+            if track.channelId == SourceRegistry.spotifyId {
+                let item = SpotifyTrackItem(
+                    id: track.audioId, name: track.name,
+                    artists: track.artist.components(separatedBy: " / "),
+                    album: track.album, durationMs: track.durationMs,
+                    coverUrl: track.coverUrl, uri: "spotify:track:\(track.audioId)",
+                    previewUrl: track.streamUrl, externalUrl: nil)
+                if let playable = await convertSpotifyToPlayable(item) {
+                    if i >= index, startConvertedIndex == nil {
+                        startConvertedIndex = converted.count
+                    }
+                    converted.append(playable)
+                }
+            } else {
+                if i >= index, startConvertedIndex == nil {
+                    startConvertedIndex = converted.count
+                }
+                converted.append(track)
+            }
+        }
+        guard !converted.isEmpty else {
+            statusMessage = "我喜歡的歌單暫時無法播放（換源失敗）"
+            return
+        }
+        queue = converted
+        currentIndex = min(startConvertedIndex ?? 0, queue.count - 1)
+        guard let track = currentTrack else { return }
+        startTask?.cancel()
+        startTask = Task { [weak self] in
+            guard let self else { return }
+            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true)
+            guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+            self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
+                                  positionMs: 0, shouldPlay: true,
+                                  repeatMode: self.repeatMode, shuffleEnabled: self.shuffleEnabled)
+        }
+    }
+
+    // MARK: - 收藏歌單
+    //
+    // 本地收藏一定存（UserDefaults）；來源支援時同步：
+    // 網易雲 weapi /playlist/subscribe、Spotify PUT/DELETE
+    // /playlists/{id}/followers。同步失敗只提示，不影響本地收藏。
+    // 一起聽不涉入：收藏是個人帳號行為，不同步房間。
+
+    func isFavoritePlaylist(source: String, playlistId: String) -> Bool {
+        favoritePlaylists.contains { $0.source == source && $0.playlistId == playlistId }
+    }
+
+    func toggleFavoritePlaylist(_ favorite: FavoritePlaylist) {
+        let nowFavorite: Bool
+        if isFavoritePlaylist(source: favorite.source, playlistId: favorite.playlistId) {
+            favoritePlaylists.removeAll {
+                $0.source == favorite.source && $0.playlistId == favorite.playlistId
+            }
+            nowFavorite = false
+            statusMessage = "已取消收藏歌單"
+        } else {
+            favoritePlaylists.insert(favorite, at: 0)
+            nowFavorite = true
+            statusMessage = "已收藏歌單"
+        }
+        if let data = try? JSONEncoder().encode(favoritePlaylists) {
+            UserDefaults.standard.set(data, forKey: "favorite_playlists")
+        }
+        syncFavoritePlaylist(favorite, favorite: nowFavorite)
+    }
+
+    private func syncFavoritePlaylist(_ favorite: FavoritePlaylist, favorite nowFavorite: Bool) {
+        switch favorite.source {
+        case SourceRegistry.neteaseId:
+            guard netease.isLoggedIn, let pid = Int64(favorite.playlistId) else {
+                if nowFavorite {
+                    statusMessage = "已收藏歌單（本機）；登入網易雲後可同步到帳號"
+                }
+                return
+            }
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await netease.subscribePlaylist(id: pid, subscribe: nowFavorite)
+                } catch {
+                    statusMessage = "本地收藏已更新，但同步到網易雲失敗：\(error.localizedDescription)"
+                }
+            }
+        case SourceRegistry.spotifyId:
+            guard spotify.isConnected else {
+                if nowFavorite {
+                    statusMessage = "已收藏歌單（本機）；連結 Spotify 後可同步到帳號"
+                }
+                return
+            }
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await spotify.setPlaylistFollowed(id: favorite.playlistId,
+                                                          followed: nowFavorite)
+                } catch {
+                    statusMessage = "本地收藏已更新，但同步到 Spotify 失敗（若是權限不足，請到設定頁登出 Spotify 後重新登入授權）"
+                }
+            }
+        default:
+            break
         }
     }
 
@@ -1361,6 +1597,15 @@ final class AppCoordinator: ObservableObject {
         return ok ? nil : (statusMessage.isEmpty ? "換源後仍無法播放" : statusMessage)
     }
 
+    /// 記錄換源原曲，讓愛心以 Spotify 原曲為準（收藏/同步都算原曲）。
+    private func recordLikedOrigin(converted: Track, spotifyItem item: SpotifyTrackItem) {
+        let origin = Track.spotify(id: item.id, name: item.name, artist: item.artistText,
+                                   album: item.album, durationMs: item.durationMs,
+                                   coverUrl: item.coverUrl, previewUrl: item.previewUrl)
+        likedOriginByKey[favoriteKey(converted)] = origin
+        persistLikedOriginMap()
+    }
+
     /// Spotify 曲目 → 可在本機播放的曲目（網易雲優先，其次 B站）。
     /// 保留 Spotify 的封面/專輯/時長顯示；網易雲身份讓歌詞與既有
     /// 版權自動換源（AutoSourceSwitch）照常運作。
@@ -1374,6 +1619,7 @@ final class AppCoordinator: ObservableObject {
             track.album = item.album ?? song.album
             track.coverUrl = item.coverUrl ?? song.coverUrl
             track.durationMs = item.durationMs ?? song.durationMs
+            recordLikedOrigin(converted: track, spotifyItem: item)
             return track
         }
         // B站兜底：歌名+歌手搜尋，取標題命中且時長接近者
@@ -1390,6 +1636,7 @@ final class AppCoordinator: ObservableObject {
             track.album = item.album
             track.coverUrl = item.coverUrl ?? best.coverUrl
             track.durationMs = item.durationMs ?? track.durationMs
+            recordLikedOrigin(converted: track, spotifyItem: item)
             return track
         }
         return nil

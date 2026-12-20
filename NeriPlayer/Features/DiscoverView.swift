@@ -18,6 +18,8 @@ struct DiscoverView: View {
     @State private var fmLoading = false
     @State private var fmError: String?
 
+    @State private var myPlaylists: [Playlist] = []
+    @State private var selectedFavoriteSpotify: SpotifyPlaylistItem?
     @State private var selectedPlaylist: Playlist?
     @State private var selectedRanking: Ranking?
     @State private var showLogin = false
@@ -61,10 +63,17 @@ struct DiscoverView: View {
                         if !app.recentPlays.isEmpty {
                             continueSection
                         }
+                        likedCard
                         dailyCard
                         fmCard
                         radarSection
                         playlistSection
+                        if !app.favoritePlaylists.isEmpty {
+                            favoritePlaylistSection
+                        }
+                        if app.netease.isLoggedIn && !myPlaylists.isEmpty {
+                            myPlaylistSection
+                        }
                         rankingSection
                         newSongSection
                     }
@@ -79,10 +88,18 @@ struct DiscoverView: View {
                 if !hasLoaded { await loadAll() }
             }
             .onChange(of: app.netease.isLoggedIn) { _ in
-                Task { await loadDaily() }
+                Task {
+                    await loadDaily()
+                    await loadMyPlaylists()
+                }
             }
             .sheet(item: $selectedPlaylist) { pl in
                 PlaylistDetailView(playlist: pl).environmentObject(app)
+            }
+            .sheet(item: $selectedFavoriteSpotify) { pl in
+                NavigationStack {
+                    SpotifyPlaylistView(playlist: pl).environmentObject(app)
+                }
             }
             .sheet(item: $selectedRanking) { rank in
                 RankingDetailView(ranking: rank).environmentObject(app)
@@ -423,7 +440,7 @@ struct DiscoverView: View {
             sectionHeader("推荐歌单")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(playlists.prefix(12)) { pl in
+                    ForEach(playlists.prefix(20)) { pl in
                         Button {
                             selectedPlaylist = pl
                         } label: {
@@ -543,6 +560,137 @@ struct DiscoverView: View {
         }
     }
 
+    // MARK: - 我喜歡的歌單（入口卡）
+    private var likedCard: some View {
+        Button {
+            if app.likedTracks.isEmpty {
+                app.statusMessage = "還沒有喜歡的歌曲，播放時點愛心就會加入我喜歡的歌單"
+            } else {
+                Task { await app.playLikedTracks(startAt: 0) }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LinearGradient(colors: [Color.red, Color.pink],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: "heart.fill")
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 52, height: 52)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("我喜歡的歌單")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(app.likedTracks.isEmpty
+                         ? "播放時點愛心，把喜歡的歌收進來"
+                         : "\(app.likedTracks.count) 首 · 點此播放全部")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "play.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(Color.red)
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: - 收藏歌單（橫向卡片）
+    private var favoritePlaylistSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("收藏歌單")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(app.favoritePlaylists) { fav in
+                        Button {
+                            openFavorite(fav)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                coverView(fav.coverUrl, placeholder: "star.fill", cornerRadius: 12)
+                                    .frame(width: 110, height: 110)
+                                Text(fav.name)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                                    .frame(width: 110, alignment: .leading)
+                                Text(SourceRegistry.displayName(fav.source))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func openFavorite(_ fav: FavoritePlaylist) {
+        if fav.source == SourceRegistry.spotifyId {
+            selectedFavoriteSpotify = SpotifyPlaylistItem(
+                id: fav.playlistId, name: fav.name, coverUrl: fav.coverUrl,
+                trackCount: fav.trackCount, ownerName: fav.creatorName, desc: nil)
+        } else if let pid = Int64(fav.playlistId) {
+            selectedPlaylist = Playlist(
+                id: pid, name: fav.name, coverUrl: fav.coverUrl,
+                playCount: nil, trackCount: fav.trackCount,
+                creatorName: fav.creatorName, desc: nil)
+        }
+    }
+
+    // MARK: - 我的歌單（網易雲帳號，登入後）
+    private var myPlaylistSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("我的歌單")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(myPlaylists) { pl in
+                        Button {
+                            selectedPlaylist = pl
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                coverView(pl.coverUrl, placeholder: "music.note.list", cornerRadius: 12)
+                                    .frame(width: 110, height: 110)
+                                Text(pl.name)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                                    .frame(width: 110, alignment: .leading)
+                                if let count = pl.trackCount {
+                                    Text("\(count) 首")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func loadMyPlaylists() async {
+        guard app.netease.isLoggedIn else {
+            myPlaylists = []
+            return
+        }
+        if app.netease.uid == nil {
+            await app.netease.fetchAccount()
+        }
+        myPlaylists = (try? await app.netease.myPlaylists()) ?? []
+    }
+
     // MARK: - Helpers
     @ViewBuilder
     private func coverView(_ urlString: String?, placeholder: String, cornerRadius: CGFloat = 10) -> some View {
@@ -577,7 +725,7 @@ struct DiscoverView: View {
         loadError = nil
         var errors: [String] = []
 
-        do { playlists = try await app.netease.personalizedPlaylists() }
+        do { playlists = try await app.netease.personalizedPlaylists(limit: 30) }
         catch { errors.append("推荐歌单：\(error.localizedDescription)") }
         do { rankings = try await app.netease.rankings() }
         catch { errors.append("排行榜：\(error.localizedDescription)") }
@@ -590,6 +738,7 @@ struct DiscoverView: View {
 
         await loadDaily()
         await loadRadar()
+        await loadMyPlaylists()
     }
 
     private func loadDaily() async {

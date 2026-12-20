@@ -34,6 +34,35 @@ struct Playlist: Identifiable, Hashable {
     var idString: String { String(id) }
 }
 
+// MARK: - Favorite playlist (收藏歌單，本地持久化)
+/// 跨來源收藏歌單：source = "netease" / "spotify"，id 為來源歌單 ID 字串。
+struct FavoritePlaylist: Codable, Identifiable, Hashable {
+    var source: String
+    var playlistId: String
+    var name: String
+    var coverUrl: String?
+    var creatorName: String?
+    var trackCount: Int?
+
+    var id: String { "\(source):\(playlistId)" }
+
+    /// 網易雲歌單（首頁推薦/榜單/我的歌單）
+    static func netease(_ pl: Playlist) -> FavoritePlaylist {
+        FavoritePlaylist(source: SourceRegistry.neteaseId,
+                         playlistId: String(pl.id), name: pl.name,
+                         coverUrl: pl.coverUrl, creatorName: pl.creatorName,
+                         trackCount: pl.trackCount)
+    }
+
+    /// Spotify 歌單
+    static func spotify(_ pl: SpotifyPlaylistItem) -> FavoritePlaylist {
+        FavoritePlaylist(source: SourceRegistry.spotifyId,
+                         playlistId: pl.id, name: pl.name,
+                         coverUrl: pl.coverUrl, creatorName: pl.ownerName,
+                         trackCount: pl.trackCount)
+    }
+}
+
 // MARK: - Artist (歌手)
 struct Artist: Identifiable, Hashable {
     let id: Int64

@@ -483,6 +483,22 @@ struct SpotifyPlaylistView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 16)
                 }
+                HStack(spacing: 10) {
+                    let fav = FavoritePlaylist.spotify(playlist)
+                    let isFav = app.isFavoritePlaylist(source: fav.source,
+                                                       playlistId: fav.playlistId)
+                    Button {
+                        app.toggleFavoritePlaylist(fav)
+                    } label: {
+                        Label(isFav ? "已收藏歌單" : "收藏歌單",
+                              systemImage: isFav ? "star.fill" : "star")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .foregroundStyle(isFav ? Color.orange : Color.primary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
                 if isLoading {
                     HStack(spacing: 8) {
                         ProgressView()

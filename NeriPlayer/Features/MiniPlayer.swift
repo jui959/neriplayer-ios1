@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 迷你播放栏：固定在每个 Tab 内容底部（Tab 栏之上），不遮挡底部 Tab 栏。
 struct MiniPlayer: View {
@@ -100,6 +101,19 @@ struct MiniPlayer: View {
                     .foregroundStyle(app.ltw.isConnected ? Color.accentColor : Color.orange)
                     .padding(.horizontal, 4)
             }
+
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                app.toggleLikeCurrent()
+            } label: {
+                Image(systemName: app.isCurrentLiked ? "heart.fill" : "heart")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(app.isCurrentLiked ? Color.red : Color.secondary)
+                    .frame(width: 36, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(app.isCurrentLiked ? "從我喜歡的歌單移除" : "加入我喜歡的歌單")
 
             Button {
                 app.togglePlay()

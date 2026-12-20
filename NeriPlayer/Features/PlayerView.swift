@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 全屏播放页（对齐原版 NowPlayingScreen + LyricsScreen 的结构）：
 /// - 顶部：收起、封面/歌词分页切换、一起听状态
@@ -14,6 +15,8 @@ struct PlayerView: View {
     /// 全屏播放页下滑收起手势的跟手位移
     @State private var dismissOffset: CGFloat = 0
     @State private var isPullingDown = false
+    /// 愛心點按彈跳動畫
+    @State private var heartScale: CGFloat = 1
 
     private var track: Track? { app.currentTrack }
     private var durationMs: Int64 { max(0, Int64(track?.durationMs ?? 0)) }
@@ -87,6 +90,20 @@ struct PlayerView: View {
         .sheet(isPresented: $showQueue) {
             queueSheet
         }
+        .overlay(alignment: .top) {
+            if !app.statusMessage.isEmpty {
+                Text(app.statusMessage)
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, 56)
+                    .padding(.horizontal, 24)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { app.statusMessage = "" }
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: app.statusMessage)
     }
 
     private func coverSide(geo: GeometryProxy) -> CGFloat {
@@ -216,6 +233,8 @@ struct PlayerView: View {
             }
             .padding(.horizontal, 28)
 
+            heartButton(size: 26)
+
             if let label = app.activeAudioSourceLabel, !label.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.triangle.2.circlepath")
@@ -246,6 +265,35 @@ struct PlayerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// 愛心按鈕：已喜歡=實心紅色，未喜歡=空心；點按即時切換
+    /// （本地收藏立即生效，來源同步在背景進行，不影響一起聽）。
+    private func heartButton(size: CGFloat) -> some View {
+        let liked = app.isCurrentLiked
+        return Button {
+            guard track != nil else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) {
+                heartScale = 1.35
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.55)) {
+                    heartScale = 1
+                }
+            }
+            app.toggleLikeCurrent()
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(liked ? Color.red : Color.secondary)
+                .scaleEffect(heartScale)
+                .frame(width: 48, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(track == nil)
+        .accessibilityLabel(liked ? "從我喜歡的歌單移除" : "加入我喜歡的歌單")
+    }
+
     private var coverPlaceholder: some View {
         ZStack {
             LinearGradient(
@@ -264,14 +312,18 @@ struct PlayerView: View {
     private var lyricsPage: some View {
         VStack(spacing: 0) {
             if let t = track {
-                VStack(spacing: 2) {
-                    Text(t.name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(t.artist)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.name)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(t.artist)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    heartButton(size: 20)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 2)

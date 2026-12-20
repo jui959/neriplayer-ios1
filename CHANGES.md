@@ -174,3 +174,51 @@ push 到 main 後 Actions 會自動編譯未簽名 IPA，再用 AltStore 安裝�
   我的歌單（50）、收藏歌曲（50）limit 均在現行上限內。
 - 未能在此驗證（需使用者帳號）：Spotify 登入後搜尋/歌單/遠端播放、
   網易雲 VIP 歌曲完整音源、B 站大會員音質。
+
+## 8. 播放界面愛心「我喜歡的歌單」（新增）
+
+- 播放界面（封面頁歌名下方、歌詞頁標題列）與迷你播放列新增愛心按鈕：
+  已喜歡 = 實心紅色，未喜歡 = 空心；點按即時切換，附觸感與彈跳動畫，
+  播放頁上方會顯示提示（已加入/已移除/同步失敗）。
+- 本地收藏一定存：`likedTracks` 以 JSON 存 UserDefaults
+  （`liked_tracks`），重開 App 還在；媒體庫新增「我喜歡的歌單」區，
+  可播放全部/點播單首/愛心或左滑移除，Spotify 曲目播放時逐首換源。
+- 來源同步（背景進行，失敗只提示、不影響本地收藏）：
+  - 網易雲：weapi `/radio/like`（對齊 upstream `likeSong`：
+    alg=itembased、trackId、like、time=3），同步到「我喜歡的音樂」；
+    未登入時只存本機並提示。
+  - Spotify：PUT/DELETE `/me/tracks` 同步到「已按讚的歌曲」。
+    **新增 scope `user-library-modify`**：已連結的使用者需到設定頁
+    登出 Spotify 後重新登入授權，同步才會成功（本地收藏不受影響）。
+  - B站 / YouTube / 本地：只存本地收藏。
+- 換源播放以原曲為準：Spotify 換源成網易雲/B站播放時，記錄原曲映射
+  （`liked_origin_map` 持久化），愛心狀態、收藏內容與同步都算 Spotify
+  原曲；網易雲自動換源到 B站音源時身份仍是網易雲，同步網易雲喜歡。
+- 一起聽房間內點愛心只影響自己的收藏，不送任何同步訊息給房間。
+- 誠實註明：環境無 Xcode，未經編譯驗證；已逐檔檢查 iOS 16 API
+  用法與括號平衡。網易雲/Spotify 同步需使用者帳號實測。
+
+## 9. 首頁歌單推薦擴充 + 收藏歌單（新增）
+
+對照 upstream Android 首頁（繼續播放/每日推薦/私人漫游/雷達/推薦歌單/
+熱門榜單/新歌速遞 iOS 版原已有）再補：
+
+- 首頁新增「我喜歡的歌單」入口卡（愛心收藏數、點此播放全部）、
+  「收藏歌單」橫向卡片區（有收藏時顯示，點開看曲目播放）、
+  「我的歌單」橫向卡片區（網易雲登入後載入帳號歌單，
+  `/api/user/playlist`）。推薦歌單改抓 30 個、顯示 20 個橫向卡片
+  （封面+名稱+播放量，點進詳情播放）。
+- 收藏歌單：網易雲歌單詳情/榜單詳情與 Spotify 歌單頁新增
+  「收藏歌單」星標按鈕；收藏後出現在媒體庫「收藏歌單」列表與
+  首頁收藏區，可取消收藏（星標/左滑）。本地持久化
+  （UserDefaults `favorite_playlists`，跨來源 FavoritePlaylist 模型）。
+- 同步（背景進行，失敗只提示、不影響本地收藏）：
+  - 網易雲：weapi `/playlist/subscribe`（t=1 收藏、t=2 取消）。
+  - Spotify：PUT/DELETE `/playlists/{id}/followers`。
+    **新增 scope `playlist-modify-public` / `playlist-modify-private`**
+    （連同第 8 節的 `user-library-modify`）：已連結使用者需登出
+    Spotify 後重新登入授權，收藏同步才會成功。
+- 推薦/收藏/點讚都是本機與個人帳號行為，不同步一起聽房間，
+  不改動 LTW 協定。
+- 誠實註明：環境無 Xcode，未經編譯驗證；已逐檔檢查 iOS 16 API
+  用法與括號平衡。網易雲 subscribe / Spotify follow 需使用者帳號實測。

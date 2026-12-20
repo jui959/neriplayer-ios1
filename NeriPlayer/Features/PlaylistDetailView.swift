@@ -65,13 +65,32 @@ struct PlaylistDetailView: View {
                 if let desc = d.desc, !desc.isEmpty {
                     Text(desc).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }
-                Button {
-                    Task { await app.play(songs: d.tracks) }
-                } label: {
-                    Label("播放全部", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await app.play(songs: d.tracks) }
+                    } label: {
+                        Label("播放全部", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    let fav = FavoritePlaylist(
+                        source: SourceRegistry.neteaseId,
+                        playlistId: String(d.id), name: d.name,
+                        coverUrl: d.coverUrl, creatorName: d.creatorName,
+                        trackCount: d.trackCount)
+                    let isFav = app.isFavoritePlaylist(source: fav.source,
+                                                       playlistId: fav.playlistId)
+                    Button {
+                        app.toggleFavoritePlaylist(fav)
+                    } label: {
+                        Label(isFav ? "已收藏" : "收藏歌單",
+                              systemImage: isFav ? "star.fill" : "star")
+                    }
+                    .buttonStyle(.bordered)
+                    .foregroundStyle(isFav ? Color.orange : Color.primary)
+                    .accessibilityLabel(isFav ? "取消收藏歌單" : "收藏歌單")
                 }
-                .buttonStyle(.borderedProminent)
             }
 
             Section {
@@ -125,9 +144,26 @@ struct RankingDetailView: View {
                 if let d = detail {
                     List {
                         Section {
-                            Button { Task { await app.play(songs: d.tracks) } } label: {
-                                Label("播放全部", systemImage: "play.fill").frame(maxWidth: .infinity)
-                            }.buttonStyle(.borderedProminent)
+                            HStack(spacing: 10) {
+                                Button { Task { await app.play(songs: d.tracks) } } label: {
+                                    Label("播放全部", systemImage: "play.fill").frame(maxWidth: .infinity)
+                                }.buttonStyle(.borderedProminent)
+                                let fav = FavoritePlaylist(
+                                    source: SourceRegistry.neteaseId,
+                                    playlistId: String(d.id), name: d.name,
+                                    coverUrl: d.coverUrl, creatorName: d.creatorName,
+                                    trackCount: d.trackCount)
+                                let isFav = app.isFavoritePlaylist(source: fav.source,
+                                                                   playlistId: fav.playlistId)
+                                Button {
+                                    app.toggleFavoritePlaylist(fav)
+                                } label: {
+                                    Label(isFav ? "已收藏" : "收藏歌單",
+                                          systemImage: isFav ? "star.fill" : "star")
+                                }
+                                .buttonStyle(.bordered)
+                                .foregroundStyle(isFav ? Color.orange : Color.primary)
+                            }
                         }
                         Section {
                             ForEach(Array(d.tracks.enumerated()), id: \.element.id) { idx, song in
