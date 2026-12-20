@@ -17,12 +17,16 @@ struct SearchView: View {
 
     @State private var searchTask: Task<Void, Never>?
     @State private var selectedPlaylist: Playlist?
+    @State private var selectedArtist: Artist?
+    @State private var selectedAlbum: Album?
     @State private var isSearching = false
     @State private var showBiliLogin = false
     @State private var showYouTubeLogin = false
 
     // 探索页（空关键词）
     @State private var history: [String] = []
+    @State private var hotKeywords: [HotSearchKeyword] = []
+    @State private var hotLoaded = false
     @State private var exploreCat = "全部"
     @State private var catPlaylists: [Playlist] = []
     @State private var catLoading = false
@@ -113,6 +117,12 @@ struct SearchView: View {
             .toolbar(.hidden, for: .navigationBar)
             .task {
                 if history.isEmpty { history = SearchHistoryStore.load() }
+                if !hotLoaded {
+                    hotLoaded = true
+                    // 热门搜索抓不到就保持空（只显示历史，不用假数据填充）；
+                    // 并行加载，不阻塞探索页歌单
+                    Task { hotKeywords = await app.netease.hotSearchKeywords(limit: 20) }
+                }
                 if !exploreLoaded {
                     exploreLoaded = true
                     await loadExplore(cat: exploreCat)
@@ -130,6 +140,12 @@ struct SearchView: View {
             }
             .sheet(item: $selectedPlaylist) { pl in
                 PlaylistDetailView(playlist: pl).environmentObject(app)
+            }
+            .sheet(item: $selectedArtist) { artist in
+                ArtistDetailView(artist: artist).environmentObject(app)
+            }
+            .sheet(item: $selectedAlbum) { album in
+                AlbumDetailView(album: album).environmentObject(app)
             }
         }
     }
@@ -231,26 +247,79 @@ struct SearchView: View {
 
                 FlowLayout(spacing: 8) {
                     ForEach(history, id: \.self) { item in
-                        Button {
-                            keyword = item
-                            submitSearch(record: false)
-                        } label: {
-                            HStack(spacing: 6) {
+                        HStack(spacing: 6) {
+                            Button {
+                                searchFromKeyword(item)
+                            } label: {
                                 Text(item)
                                     .font(.caption)
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+                            Button {
+                                removeHistory(item)
+                            } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 8, weight: .semibold))
                                     .foregroundStyle(.secondary)
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("删除搜索历史 \(item)")
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+
+            if !hotKeywords.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "flame.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                    Text("热门搜索")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                          alignment: .leading, spacing: 4) {
+                    ForEach(Array(hotKeywords.prefix(10).enumerated()), id: \.element.id) { idx, item in
+                        Button {
+                            searchFromKeyword(item.word)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Text("\(idx + 1)")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(idx < 3 ? Color.red : Color.secondary)
+                                    .frame(width: 20, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.word)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    if let content = item.content, !content.isEmpty {
+                                        Text(content)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(.horizontal, 16)
             }
 
@@ -421,13 +490,19 @@ struct SearchView: View {
         await app.play(songs: songs, startAt: idx)
     }
 
+    /// 专辑 / 歌手 / 歌单结果行：点击进对应详情页
+    /// （searchCollections 统一以 Playlist 返回，creatorName = 专辑歌手名 / 歌手别名）。
     private func collectionRow(_ pl: Playlist) -> some View {
         HStack(spacing: 12) {
-            coverThumb(pl.coverUrl, placeholder: "square.grid.2x2", width: 50, height: 50)
+            coverThumb(pl.coverUrl, placeholder: collectionPlaceholder, width: 50, height: 50)
             VStack(alignment: .leading, spacing: 3) {
                 Text(pl.name).lineLimit(2)
-                if let creator = pl.creatorName {
+                if let creator = pl.creatorName, !creator.isEmpty {
                     Text(creator).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                } else if category == .artist {
+                    Text("歌手").font(.caption).foregroundStyle(.secondary)
+                } else if category == .album {
+                    Text("专辑").font(.caption).foregroundStyle(.secondary)
                 }
                 if let count = pl.trackCount {
                     Text("\(count) 首").font(.caption2).foregroundStyle(.tertiary)
@@ -439,19 +514,27 @@ struct SearchView: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture {
-            if category == .playlist {
+            recordHistory(trimmedKeyword)
+            switch category {
+            case .playlist:
                 selectedPlaylist = pl
-            } else {
-                Task {
-                    let result = try? await app.netease.search(keyword: pl.name, type: .song, limit: 20)
-                    if let found = result, !found.isEmpty {
-                        recordHistory(trimmedKeyword)
-                        await app.play(songs: found, startAt: 0)
-                    } else {
-                        app.statusMessage = "没有找到「\(pl.name)」的歌曲"
-                    }
-                }
+            case .artist:
+                selectedArtist = Artist(id: pl.id, name: pl.name,
+                                        coverUrl: pl.coverUrl, alias: pl.creatorName)
+            case .album:
+                selectedAlbum = Album(id: pl.id, name: pl.name,
+                                      coverUrl: pl.coverUrl, artistName: pl.creatorName)
+            case .song:
+                break
             }
+        }
+    }
+
+    private var collectionPlaceholder: String {
+        switch category {
+        case .artist: return "person.crop.circle.fill"
+        case .album: return "square.stack.fill"
+        default: return "square.grid.2x2"
         }
     }
 
@@ -954,12 +1037,28 @@ struct SearchView: View {
     }
 
     // MARK: - History
+    /// 历史 / 热门词点击：填入搜索框、记入历史（置顶）并立即搜索。
+    private func searchFromKeyword(_ word: String) {
+        let q = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        keyword = q
+        recordHistory(q)
+        submitSearch(record: false)
+    }
+
     private func recordHistory(_ raw: String) {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         history.removeAll { $0 == q }
         history.insert(q, at: 0)
-        if history.count > 12 { history = Array(history.prefix(12)) }
+        if history.count > SearchHistoryStore.maxCount {
+            history = Array(history.prefix(SearchHistoryStore.maxCount))
+        }
+        SearchHistoryStore.save(history)
+    }
+
+    private func removeHistory(_ item: String) {
+        history.removeAll { $0 == item }
         SearchHistoryStore.save(history)
     }
 
@@ -969,16 +1068,30 @@ struct SearchView: View {
     }
 }
 
-// MARK: - 搜索历史存储
+// MARK: - 搜索历史存储（UserDefaults，最近 20 条，去重、最新在前）
 enum SearchHistoryStore {
+    static let maxCount = 20
     private static let key = "search_history"
 
     static func load() -> [String] {
-        UserDefaults.standard.stringArray(forKey: key) ?? []
+        normalized(UserDefaults.standard.stringArray(forKey: key) ?? [])
     }
 
     static func save(_ items: [String]) {
-        UserDefaults.standard.set(items, forKey: key)
+        UserDefaults.standard.set(normalized(items), forKey: key)
+    }
+
+    private static func normalized(_ items: [String]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for item in items {
+            let q = item.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !q.isEmpty, !seen.contains(q) else { continue }
+            seen.insert(q)
+            out.append(q)
+            if out.count >= maxCount { break }
+        }
+        return out
     }
 
     static func clear() {

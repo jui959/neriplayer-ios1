@@ -17,6 +17,10 @@ struct PlayerView: View {
     @State private var isPullingDown = false
     /// 愛心點按彈跳動畫
     @State private var heartScale: CGFloat = 1
+    /// 新建本地歌單並加入歌曲（pendingAddTrack 為 nil 時加入目前歌曲）
+    @State private var showNewPlaylistAlert = false
+    @State private var newPlaylistName = ""
+    @State private var pendingAddTrack: Track?
 
     private var track: Track? { app.currentTrack }
     private var durationMs: Int64 { max(0, Int64(track?.durationMs ?? 0)) }
@@ -89,6 +93,21 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showQueue) {
             queueSheet
+        }
+        .alert("新建歌單", isPresented: $showNewPlaylistAlert) {
+            TextField("歌單名稱", text: $newPlaylistName)
+            Button("建立並加入") {
+                let trackToAdd = pendingAddTrack ?? track
+                _ = app.createLocalPlaylist(name: newPlaylistName, adding: trackToAdd)
+                newPlaylistName = ""
+                pendingAddTrack = nil
+            }
+            Button("取消", role: .cancel) {
+                newPlaylistName = ""
+                pendingAddTrack = nil
+            }
+        } message: {
+            Text("新歌單會出現在媒體庫「我的歌單」")
         }
         .overlay(alignment: .top) {
             if !app.statusMessage.isEmpty {
@@ -425,9 +444,151 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 14)
+
+            HStack(spacing: 10) {
+                sleepTimerMenu
+                    .frame(maxWidth: .infinity)
+                playbackRateMenu
+                    .frame(maxWidth: .infinity)
+                addCurrentToPlaylistMenu
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 2)
         }
         .padding(.top, 6)
         .padding(.bottom, 4)
+    }
+
+    // MARK: - 睡眠定時 / 倍速 / 加入歌單
+
+    private func secondaryMenuLabel(icon: String, text: String, active: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.caption.weight(.semibold))
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(active ? Color.accentColor : Color.primary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(
+            (active ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12)),
+            in: Capsule()
+        )
+        .contentShape(Capsule())
+    }
+
+    private var sleepTimerLabelText: String {
+        if app.sleepTimerFading { return "淡出中…" }
+        if let remaining = app.sleepTimerRemainingText { return remaining }
+        if app.sleepAfterCurrentTrack { return "本首後停" }
+        return "睡眠定時"
+    }
+
+    private var sleepTimerMenu: some View {
+        Menu {
+            Section {
+                Button {
+                    app.cancelSleepTimer()
+                } label: {
+                    if app.isSleepTimerActive {
+                        Text("關閉")
+                    } else {
+                        Label("關閉", systemImage: "checkmark")
+                    }
+                }
+                ForEach([15, 30, 45, 60], id: \.self) { minutes in
+                    Button {
+                        app.setSleepTimer(minutes: minutes)
+                    } label: {
+                        if app.sleepTimerMinutes == minutes {
+                            Label("\(minutes) 分鐘", systemImage: "checkmark")
+                        } else {
+                            Text("\(minutes) 分鐘")
+                        }
+                    }
+                }
+                Button {
+                    app.setSleepAfterCurrentTrack()
+                } label: {
+                    if app.sleepAfterCurrentTrack {
+                        Label("播完本首停止", systemImage: "checkmark")
+                    } else {
+                        Text("播完本首停止")
+                    }
+                }
+                if app.isSleepTimerActive {
+                    Button(role: .destructive) {
+                        app.cancelSleepTimer()
+                    } label: {
+                        Label("取消定時", systemImage: "xmark.circle")
+                    }
+                }
+            } footer: {
+                if app.ltw.isInRoom {
+                    Text("一起聽時只暫停本機，不影響其他成員")
+                } else if app.sleepTimerRemainingText != nil {
+                    Text("剩餘 \(app.sleepTimerRemainingText ?? "")，到時淡出並暫停")
+                }
+            }
+        } label: {
+            secondaryMenuLabel(
+                icon: app.isSleepTimerActive ? "moon.zzz.fill" : "moon.zzz",
+                text: sleepTimerLabelText,
+                active: app.isSleepTimerActive
+            )
+        }
+        .accessibilityLabel("睡眠定時")
+    }
+
+    private var playbackRateMenu: some View {
+        Menu {
+            Section {
+                ForEach(AppCoordinator.playbackRateOptions, id: \.self) { rate in
+                    Button {
+                        app.setPlaybackRate(rate)
+                    } label: {
+                        if rate == app.playbackRate {
+                            Label(AppCoordinator.formatPlaybackRate(rate),
+                                  systemImage: "checkmark")
+                        } else {
+                            Text(AppCoordinator.formatPlaybackRate(rate))
+                        }
+                    }
+                    .disabled(app.ltw.isInRoom && rate != 1.0)
+                }
+            } footer: {
+                if app.ltw.isInRoom {
+                    Text("一起聽房間內倍速固定 1.0×，避免與成員不同步")
+                }
+            }
+        } label: {
+            secondaryMenuLabel(
+                icon: "timer",
+                text: AppCoordinator.formatPlaybackRate(app.playbackRate),
+                active: app.playbackRate != 1.0
+            )
+        }
+        .accessibilityLabel("播放倍速")
+    }
+
+    @ViewBuilder
+    private var addCurrentToPlaylistMenu: some View {
+        if let track {
+            LocalPlaylistAddMenu(track: track) {
+                presentNewPlaylistAlert(adding: nil)
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.secondary.opacity(0.12), in: Capsule())
+            .accessibilityLabel("加入歌單")
+        } else {
+            secondaryMenuLabel(icon: "text.badge.plus", text: "加入歌單", active: false)
+                .opacity(0.45)
+        }
     }
 
     private var repeatLabel: String {
@@ -457,6 +618,19 @@ struct PlayerView: View {
             return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
         }
         return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+
+    /// 從 Menu / contextMenu 呈現 alert 需等選單關閉，否則可能被吞掉。
+    private func presentNewPlaylistAlert(adding track: Track?, dismissQueue: Bool = false) {
+        pendingAddTrack = track
+        newPlaylistName = ""
+        if dismissQueue {
+            // alert 掛在播放頁上，佇列 sheet 開著時呈現會衝突，先收起 sheet
+            showQueue = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (dismissQueue ? 0.55 : 0.35)) {
+            showNewPlaylistAlert = true
+        }
     }
 
     // MARK: - Queue
@@ -509,6 +683,21 @@ struct PlayerView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button {
+                                    app.playNext(item)
+                                } label: {
+                                    Label("下一首播放", systemImage: "forward.fill")
+                                }
+                                Button {
+                                    app.enqueue(item)
+                                } label: {
+                                    Label("加入佇列", systemImage: "plus.circle")
+                                }
+                                LocalPlaylistAddMenu(track: item) {
+                                    presentNewPlaylistAlert(adding: item, dismissQueue: true)
+                                }
+                            }
                         }
                     }
                     .listStyle(.plain)

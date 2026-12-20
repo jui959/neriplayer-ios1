@@ -63,6 +63,32 @@ struct FavoritePlaylist: Codable, Identifiable, Hashable {
     }
 }
 
+// MARK: - Local playlist (本地自建歌單)
+/// 使用者自建的本地歌單（UserDefaults JSON 持久化，見 AppCoordinator.localPlaylists）。
+/// 曲目用 Track 模型跨來源保存（網易雲/B站/YouTube/本地/Spotify 皆可）；
+/// 串流 URL 不保存，播放時重新解析（Spotify 曲目播放時換源，見 playLocalPlaylist）。
+struct LocalPlaylist: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var tracks: [Track]
+    var createdAtMs: Int64
+    var updatedAtMs: Int64
+
+    init(id: String = UUID().uuidString, name: String, tracks: [Track] = []) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        self.id = id
+        self.name = name
+        self.tracks = tracks
+        self.createdAtMs = now
+        self.updatedAtMs = now
+    }
+
+    /// 歌單封面：第一首有封面的曲目
+    var coverUrl: String? {
+        tracks.first(where: { !($0.coverUrl ?? "").isEmpty })?.coverUrl
+    }
+}
+
 // MARK: - Artist (歌手)
 struct Artist: Identifiable, Hashable {
     let id: Int64

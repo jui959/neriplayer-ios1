@@ -20,6 +20,57 @@ struct NeteaseSong: Codable, Identifiable, Hashable {
     }
 }
 
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+// MARK: - 歌手 / 专辑详情模型（对齐原版 NeteaseArtistDetailScreen / 专辑详情）
+struct NeteaseArtistDetail: Identifiable, Hashable {
+    let id: Int64
+    let name: String
+    /// 大图封面（cover / picUrl）
+    let coverUrl: String?
+    /// 头像（avatar / img1v1Url）
+    let avatarUrl: String?
+    let alias: String?
+    let briefDesc: String?
+    let musicSize: Int?
+    let albumSize: Int?
+}
+
+struct NeteaseAlbumSummary: Identifiable, Hashable {
+    let id: Int64
+    let name: String
+    let coverUrl: String?
+    let artistName: String?
+    let artistId: Int64?
+    /// 曲目数（size）
+    let size: Int?
+    let publishTimeMs: Int64?
+}
+
+struct NeteaseAlbumDetail: Identifiable, Hashable {
+    let id: Int64
+    let name: String
+    let coverUrl: String?
+    let artistName: String?
+    let artistId: Int64?
+    let desc: String?
+    let company: String?
+    let publishTimeMs: Int64?
+    let trackCount: Int?
+    let tracks: [NeteaseSong]
+}
+
+/// 热门搜索词（/api/search/hot/detail 或 /api/search/hot）
+struct HotSearchKeyword: Identifiable, Hashable {
+    let word: String
+    let content: String?
+    let score: Int?
+
+    var id: String { word }
+}
+
 // MARK: - 播放地址解析结果（对齐原版 NeteasePlaybackResponseParser）
 enum NeteasePlaybackFailureReason: Equatable, Sendable {
     case noPermission
@@ -418,6 +469,205 @@ final class NeteaseAPI: ObservableObject {
         default:
             return []
         }
+    }
+
+    // MARK: - 歌手详情 / 热门歌曲 / 专辑列表（对齐原版 NeteaseClient）
+    /// 歌手详情：明文 POST `/api/artist/head/info/get`（原版 getArtistDetail，CryptoMode.API）。
+    /// 返回 `data.artist`（cover/avatar/alias/briefDesc/musicSize/albumSize），
+    /// 旧形态顶层 `artist` 也兼容。
+    func artistDetail(id: Int64) async throws -> NeteaseArtistDetail? {
+        let data = try await apiPostForm("/api/artist/head/info/get", params: ["id": String(id)])
+        let code = intValue(data["code"]) ?? 200
+        guard code == 200 else { throw NeteaseError.apiError(code, message(data)) }
+        let artist = ((data["data"] as? [String: Any])?["artist"] as? [String: Any])
+            ?? (data["artist"] as? [String: Any])
+        guard let artist else { return nil }
+        let alias = (artist["alias"] as? [String])?
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " / ")
+        return NeteaseArtistDetail(
+            id: int64Value(artist["id"]) ?? id,
+            name: cleanText(artist["name"] as? String) ?? "",
+            coverUrl: httpsUrl(artist["cover"] as? String) ?? httpsUrl(artist["picUrl"] as? String),
+            avatarUrl: httpsUrl(artist["avatar"] as? String) ?? httpsUrl(artist["img1v1Url"] as? String),
+            alias: (alias?.isEmpty == false) ? alias : cleanText(artist["alias"] as? String),
+            briefDesc: cleanText(artist["briefDesc"] as? String),
+            musicSize: intValue(artist["musicSize"]),
+            albumSize: intValue(artist["albumSize"])
+        )
+    }
+
+    /// 歌手热门歌曲：明文 POST `/api/v1/artist/songs`（原版 getArtistSongs，order=hot）。
+    func artistTopSongs(id: Int64, limit: Int = 50, offset: Int = 0)
+        async throws -> (songs: [NeteaseSong], hasMore: Bool) {
+        let data = try await apiPostForm("/api/v1/artist/songs", params: [
+            "id": String(id),
+            "private_cloud": "true",
+            "work_type": "1",
+            "order": "hot",
+            "offset": String(offset),
+            "limit": String(limit)
+        ])
+        let code = intValue(data["code"]) ?? 200
+        guard code == 200 else { throw NeteaseError.apiError(code, message(data)) }
+        let arr = data["songs"] as? [[String: Any]] ?? []
+        let songs = arr.compactMap { parseSong($0) }
+        let more = (data["more"] as? Bool) ?? false
+        return (songs, more && !arr.isEmpty)
+    }
+
+    /// 歌手专辑列表：明文 POST `/api/artist/albums/{id}`（原版 getArtistAlbums）。
+    /// 返回 `hotAlbums`；顶层 `artist` 用作专辑歌手名兜底。
+    func artistAlbums(id: Int64, limit: Int = 30, offset: Int = 0)
+        async throws -> (albums: [NeteaseAlbumSummary], hasMore: Bool) {
+        let data = try await apiPostForm("/api/artist/albums/\(id)", params: [
+            "limit": String(limit),
+            "offset": String(offset),
+            "total": "true"
+        ])
+        let code = intValue(data["code"]) ?? 200
+        guard code == 200 else { throw NeteaseError.apiError(code, message(data)) }
+        let artistDict = data["artist"] as? [String: Any]
+        let fallbackName = cleanText(artistDict?["name"] as? String)
+        let arr = (data["hotAlbums"] as? [[String: Any]])
+            ?? (data["albums"] as? [[String: Any]]) ?? []
+        let albums = arr.compactMap {
+            parseAlbumSummary($0, fallbackArtistName: fallbackName, fallbackArtistId: id)
+        }
+        let more = (data["more"] as? Bool) ?? false
+        return (albums, more && !arr.isEmpty)
+    }
+
+    // MARK: - 专辑详情
+    /// 专辑详情 + 曲目：先明文 GET `/api/album/{id}`，
+    /// 失败 / 无数据时回退 weapi `/weapi/v1/album/{id}`（原版 getAlbumDetail）。
+    /// 两者返回形态一致：顶层 `album` + `songs`。
+    func albumDetail(id: Int64) async throws -> NeteaseAlbumDetail? {
+        var plainDetail: NeteaseAlbumDetail?
+        if let data = try? await apiGet("/api/album/\(id)", query: ["timestamp": "\(nowMs())"]) {
+            plainDetail = parseAlbumDetail(data, fallbackId: id)
+            if let plainDetail, !plainDetail.tracks.isEmpty {
+                return plainDetail
+            }
+        }
+        // 明文接口失败或回空曲目时回退 weapi（原版路径）；weapi 也拿不到曲目则用明文结果兜底
+        do {
+            let (data, _) = try await weapiRaw(path: "/weapi/v1/album/\(id)", params: [
+                "n": "100000",
+                "s": "8",
+                "csrf_token": csrfToken
+            ])
+            let code = intValue(data["code"]) ?? 200
+            guard code == 200 else { throw NeteaseError.apiError(code, message(data)) }
+            if let detail = parseAlbumDetail(data, fallbackId: id), !detail.tracks.isEmpty {
+                return detail
+            }
+            return plainDetail ?? parseAlbumDetail(data, fallbackId: id)
+        } catch {
+            if let plainDetail { return plainDetail }
+            throw error
+        }
+    }
+
+    private func parseAlbumDetail(_ data: [String: Any], fallbackId: Int64) -> NeteaseAlbumDetail? {
+        let code = intValue(data["code"]) ?? 200
+        guard code == 200, let album = data["album"] as? [String: Any] else { return nil }
+        let cover = httpsUrl(album["picUrl"] as? String) ?? httpsUrl(album["blurPicUrl"] as? String)
+        let artistDict = album["artist"] as? [String: Any]
+        let artistsArr = album["artists"] as? [[String: Any]] ?? []
+        let artistName = cleanText(artistDict?["name"] as? String)
+            ?? artistsArr.compactMap { cleanText($0["name"] as? String) }.joined(separator: " / ").nilIfEmpty
+        let artistId = int64Value(artistDict?["id"]) ?? artistsArr.first.flatMap { int64Value($0["id"]) }
+        let tracks = (data["songs"] as? [[String: Any]] ?? []).compactMap { dict -> NeteaseSong? in
+            guard var song = parseSong(dict) else { return nil }
+            if song.coverUrl == nil { song.coverUrl = cover }
+            return song
+        }
+        return NeteaseAlbumDetail(
+            id: int64Value(album["id"]) ?? fallbackId,
+            name: cleanText(album["name"] as? String) ?? "",
+            coverUrl: cover,
+            artistName: artistName,
+            artistId: artistId,
+            desc: cleanText(album["description"] as? String),
+            company: cleanText(album["company"] as? String),
+            publishTimeMs: int64Value(album["publishTime"]),
+            trackCount: intValue(album["size"]) ?? (tracks.isEmpty ? nil : tracks.count),
+            tracks: tracks
+        )
+    }
+
+    private func parseAlbumSummary(_ dict: [String: Any],
+                                   fallbackArtistName: String?,
+                                   fallbackArtistId: Int64?) -> NeteaseAlbumSummary? {
+        guard let id = int64Value(dict["id"]) else { return nil }
+        let name = cleanText(dict["name"] as? String) ?? ""
+        guard !name.isEmpty else { return nil }
+        let artistDict = dict["artist"] as? [String: Any]
+        return NeteaseAlbumSummary(
+            id: id,
+            name: name,
+            coverUrl: httpsUrl(dict["picUrl"] as? String) ?? httpsUrl(dict["blurPicUrl"] as? String),
+            artistName: cleanText(artistDict?["name"] as? String) ?? fallbackArtistName,
+            artistId: int64Value(artistDict?["id"]) ?? fallbackArtistId,
+            size: intValue(dict["size"]),
+            publishTimeMs: int64Value(dict["publishTime"])
+        )
+    }
+
+    // MARK: - 热门搜索
+    /// 热门搜索词：先 `/api/search/hot/detail`（data[].searchWord/content/score），
+    /// 抓不到再试 `/api/search/hot`（result.hots[].first）。
+    /// 两者都失败返回空数组（调用方只显示搜索历史，不用假数据填充）。
+    func hotSearchKeywords(limit: Int = 20) async -> [HotSearchKeyword] {
+        if let data = try? await apiGet("/api/search/hot/detail", query: ["timestamp": "\(nowMs())"]),
+           (intValue(data["code"]) ?? 200) == 200,
+           let arr = data["data"] as? [[String: Any]] {
+            let words = dedupedHotKeywords(arr.compactMap { dict -> HotSearchKeyword? in
+                guard let word = cleanText(dict["searchWord"] as? String) else { return nil }
+                return HotSearchKeyword(word: word,
+                                        content: cleanText(dict["content"] as? String),
+                                        score: intValue(dict["score"]))
+            }, limit: limit)
+            if !words.isEmpty { return words }
+        }
+        if let data = try? await apiGet("/api/search/hot", query: ["type": "1111", "timestamp": "\(nowMs())"]),
+           (intValue(data["code"]) ?? 200) == 200,
+           let result = data["result"] as? [String: Any],
+           let hots = result["hots"] as? [[String: Any]] {
+            return dedupedHotKeywords(hots.compactMap { dict -> HotSearchKeyword? in
+                guard let word = cleanText(dict["first"] as? String) else { return nil }
+                return HotSearchKeyword(word: word, content: nil, score: nil)
+            }, limit: limit)
+        }
+        return []
+    }
+
+    private func dedupedHotKeywords(_ items: [HotSearchKeyword], limit: Int) -> [HotSearchKeyword] {
+        var seen = Set<String>()
+        var out: [HotSearchKeyword] = []
+        for item in items where !seen.contains(item.word) {
+            seen.insert(item.word)
+            out.append(item)
+            if out.count >= max(1, limit) { break }
+        }
+        return out
+    }
+
+    /// 去 HTML 标签 + trim，空串返回 nil（搜索结果 name 可能带 <em> 高亮）。
+    private func cleanText(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let stripped = raw
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripped.isEmpty ? nil : stripped
+    }
+
+    private func httpsUrl(_ raw: String?) -> String? {
+        guard let s = cleanText(raw) else { return nil }
+        if s.hasPrefix("http://") { return "https://" + s.dropFirst("http://".count) }
+        return s
     }
 
     // MARK: - Play URL（对齐原版 NeteasePlaybackUrls / NeteasePlaybackResponseParser）
@@ -892,6 +1142,34 @@ final class NeteaseAPI: ObservableObject {
     private func apiGet(_ path: String, query: [String: String]) async throws -> [String: Any] {
         let result = try await apiGetRaw(path, query: query)
         return result.0
+    }
+
+    /// 明文 POST 表单（原版 CryptoMode.API：参数不加密、form-urlencoded），
+    /// 歌手详情 / 热门歌曲 / 专辑列表等接口走这条。
+    private func apiPostForm(_ path: String, params: [String: String]) async throws -> [String: Any] {
+        guard let url = URL(string: base + path) else { throw NeteaseError.badResponse }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue(Self.mobileUA, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        if let cookie { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        let body = params
+            .sorted { $0.key < $1.key }
+            .map { "\(percentEncode($0.key))=\(percentEncode($0.value))" }
+            .joined(separator: "&")
+        request.httpBody = body.data(using: .utf8)
+
+        let (data, response) = try await session.dataTask(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw NeteaseError.apiError(status, nil) }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NeteaseError.badResponse
+        }
+        return json
     }
 
     // MARK: - weapi transport（保留给验证码登录）

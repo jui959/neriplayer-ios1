@@ -1,6 +1,8 @@
 import Foundation
 import Combine
 import UIKit
+import AVFoundation
+import MediaPlayer
 
 /// Central coordinator binding playback, listen-together sync and lyrics.
 @MainActor
@@ -26,6 +28,20 @@ final class AppCoordinator: ObservableObject {
     @Published var likedTracks: [Track] = []
     /// 收藏歌單（本地持久化；網易雲/Spotify 同步到帳號）
     @Published var favoritePlaylists: [FavoritePlaylist] = []
+    /// 本地自建歌單（UserDefaults JSON 持久化；媒體庫「我的歌單」）
+    @Published var localPlaylists: [LocalPlaylist] = []
+    /// 播放倍速（本機 AVPlayer rate；一起聽房間內固定 1.0，見 setPlaybackRate）
+    @Published private(set) var playbackRate: Double = 1.0
+    /// 睡眠定時選定的分鐘數（nil = 未設定分鐘定時）
+    @Published private(set) var sleepTimerMinutes: Int?
+    /// 睡眠定時剩餘秒數（播放頁顯示；nil = 無分鐘定時）
+    @Published private(set) var sleepTimerRemainingSeconds: Int?
+    /// 播完本首後停止（睡眠定時）
+    @Published private(set) var sleepAfterCurrentTrack = false
+    /// 睡眠定時淡出音量中（播放頁可取消）
+    @Published private(set) var sleepTimerFading = false
+    /// 睡眠定時已在本機暫停、且在房間內抑制遠端喚醒中
+    @Published private(set) var sleepLocalPauseActive = false
     /// 換源播放的原曲映射：顯示曲目 key（channelId:audioId）→ 原曲（Spotify）。
     /// 愛心狀態/收藏/同步一律以原曲為準，不因換源變成另一首。
     private var likedOriginByKey: [String: Track] = [:]
@@ -55,6 +71,18 @@ final class AppCoordinator: ObservableObject {
     private var consecutivePlayFailures = 0
     /// 当前曲目已进行过的运行中失败刷新次数（原版 URL 刷新冷却：每首歌只刷新一次后转入失败推进）
     private var refreshAttempts = 0
+    // 睡眠定時（純本機行為，不送一起聽同步）
+    private var sleepTimerTask: Task<Void, Never>?
+    private var sleepTimerEndDate: Date?
+    private var sleepFadeGeneration = 0
+    private var sleepFadeSavedVolume: Float?
+    /// 睡眠本機暫停當下的位置與時間（房主心跳虛擬進度 / 手動續播對齊用）
+    private var sleepPausedPositionMs: Int64 = 0
+    private var sleepPausedAt: Date?
+    /// 睡眠抑制期間最近一次遠端狀態（聽眾手動續播時對齊房間進度）
+    private var sleepSuppressedRemotePositionMs: Int64?
+    private var sleepSuppressedRemoteAt: Date?
+    private var sleepSuppressedRemotePlaying = false
 
     let engine = AudioEngine()
     /// 鎖定畫面 / 控制中心專輯顯示與遠端控制
@@ -99,6 +127,14 @@ final class AppCoordinator: ObservableObject {
            let items = try? JSONDecoder().decode([FavoritePlaylist].self, from: data) {
             favoritePlaylists = items
         }
+        if let data = UserDefaults.standard.data(forKey: "local_playlists"),
+           let items = try? JSONDecoder().decode([LocalPlaylist].self, from: data) {
+            localPlaylists = items
+        }
+        if let savedRate = UserDefaults.standard.object(forKey: "playback_rate") as? Double,
+           Self.playbackRateOptions.contains(savedRate) {
+            playbackRate = savedRate
+        }
         if let data = UserDefaults.standard.data(forKey: "liked_origin_map"),
            let map = try? JSONDecoder().decode([String: Track].self, from: data) {
             likedOriginByKey = map
@@ -136,6 +172,16 @@ final class AppCoordinator: ObservableObject {
                 return LTWLocalPlayback(track: nil, queue: [], currentIndex: 0, positionMs: 0,
                                         isPlaying: false, repeatMode: 0, shuffleEnabled: false)
             }
+            if self.sleepLocalPauseActive, self.ltw.isInRoom {
+                // 睡眠定時只停本機：房主心跳仍回報房間原本的播放狀態與
+                // 虛擬推進的位置，避免心跳把本機暫停同步給所有成員。
+                return LTWLocalPlayback(track: self.currentTrack, queue: self.queue,
+                                        currentIndex: self.currentIndex,
+                                        positionMs: self.sleepVirtualPositionMs(),
+                                        isPlaying: self.sleepSuppressedRemotePlaying,
+                                        repeatMode: self.repeatMode,
+                                        shuffleEnabled: self.shuffleEnabled)
+            }
             return LTWLocalPlayback(track: self.currentTrack, queue: self.queue,
                                     currentIndex: self.currentIndex, positionMs: self.positionMs,
                                     isPlaying: self.isPlaying, repeatMode: self.repeatMode,
@@ -148,6 +194,7 @@ final class AppCoordinator: ObservableObject {
                 guard let self else { return }
                 self.positionMs = Int64(max(0, seconds) * 1000)
                 self.activeLyricIndex = LyricParser.activeIndex(for: self.positionMs, in: self.lyrics)
+                self.reconcilePlaybackRateAndNowPlaying()
             }
             .store(in: &cancellables)
 
@@ -196,11 +243,27 @@ final class AppCoordinator: ObservableObject {
                           positionMs: positionMs,
                           durationMs: durationMs,
                           canSkip: queue.count > 1)
+        patchNowPlayingRate()
+    }
+
+    /// NowPlayingController 固定寫入 rate 1.0/0；在此依倍速修正鎖定畫面速率，
+    /// 並同步已播時間，避免系統用錯誤速率推算進度。
+    private func patchNowPlayingRate() {
+        let center = MPNowPlayingInfoCenter.default()
+        guard var info = center.nowPlayingInfo else { return }
+        let desired = isPlaying ? playbackRate : 0
+        let current = (info[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue
+        guard current == nil || abs((current ?? 0) - desired) > 0.01 else { return }
+        info[MPNowPlayingInfoPropertyPlaybackRate] = desired
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] =
+            Double(max(0, positionMs)) / 1000.0
+        center.nowPlayingInfo = info
     }
 
     // MARK: - Local playback
     /// 播放单曲（会切换队列为当前歌曲，除非它已在队列里）
     func playTrack(_ track: Track) async {
+        clearSleepLocalPause()
         // 一起聽房間內不直接同步 spotify channel 曲目（成員播不了完整版），
         // 改走換源播放，同步換源後可在本機播放的曲目。
         if track.channelId == SourceRegistry.spotifyId, ltw.isInRoom {
@@ -309,6 +372,8 @@ final class AppCoordinator: ObservableObject {
             engine.pause()
             isPlaying = false
         }
+        // engine.play() 會把 AVPlayer rate 重置為 1.0，載入新曲後重新套用倍速
+        applyPlaybackRateToEngine()
         refreshNowPlaying()
         await loadLyrics(for: resolvedTrack)
         activeLyricIndex = LyricParser.activeIndex(for: positionMs, in: lyrics)
@@ -316,6 +381,12 @@ final class AppCoordinator: ObservableObject {
     }
 
     func togglePlay() {
+        // 淡出中手動操作：取消睡眠淡出並恢復音量，再依一般播放/暫停處理
+        cancelSleepFade(restoreVolume: true)
+        if sleepLocalPauseActive {
+            resumeFromSleepLocalPause()
+            return
+        }
         guard engine.currentTrack != nil else {
             if let t = currentTrack {
                 Task { await startLocal(track: t, startAtMs: 0, shouldPlay: true) }
@@ -324,6 +395,7 @@ final class AppCoordinator: ObservableObject {
         }
         engine.togglePlay()
         isPlaying = engine.isPlaying
+        applyPlaybackRateToEngine()
         refreshNowPlaying()
         guard ltw.isInRoom else { return }
         let pos = Int64(engine.positionMs)
@@ -337,6 +409,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func seek(to ms: Int64) {
+        clearSleepLocalPause()
         let target = max(0, ms)
         positionMs = target
         engine.seek(to: Double(target) / 1000.0)
@@ -364,6 +437,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func switchToQueueIndex(_ index: Int) {
+        clearSleepLocalPause()
         guard index >= 0, index < queue.count else { return }
         currentIndex = index
         guard let track = currentTrack else { return }
@@ -397,6 +471,376 @@ final class AppCoordinator: ObservableObject {
         shuffleEnabled.toggle()
         if ltw.isInRoom {
             ltw.sendPlaybackMode(repeatMode: repeatMode, shuffleEnabled: shuffleEnabled, positionMs: positionMs)
+        }
+    }
+
+    // MARK: - 播放倍速
+    //
+    // 倍速只影響本機 AVPlayer。一起聽房間內「禁用」倍速（固定 1.0×）：
+    // 房間以位置同步，倍速不同必然漂移並被同步 seek 拉回，與其提示
+    // 可能不同步，不如在房間內明確固定 1.0×。進入房間時有效倍速重置
+    // 為 1.0（不覆蓋使用者偏好），離開房間後恢復偏好倍速。
+
+    static let playbackRateOptions: [Double] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+
+    static func formatPlaybackRate(_ rate: Double) -> String {
+        if rate.truncatingRemainder(dividingBy: 1) == 0 {
+            return "\(Int(rate)).0×"
+        }
+        var text = String(format: "%.2f", rate)
+        while text.hasSuffix("0") { text.removeLast() }
+        return text + "×"
+    }
+
+    func setPlaybackRate(_ rate: Double) {
+        guard Self.playbackRateOptions.contains(rate) else { return }
+        if ltw.isInRoom, rate != 1.0 {
+            statusMessage = "一起聽房間內倍速固定 1.0×，避免與成員不同步；離開房間後可調整"
+            return
+        }
+        playbackRate = rate
+        UserDefaults.standard.set(rate, forKey: "playback_rate")
+        applyPlaybackRateToEngine()
+        refreshNowPlaying()
+        statusMessage = "播放倍速 \(Self.formatPlaybackRate(rate))"
+    }
+
+    /// 把倍速套用到 AVPlayer。暫停中設定 rate > 0 會直接續播，
+    /// 因此依 isPlaying 決定寫入倍速或 0；續播路徑（togglePlay /
+    /// applyResolution / 遠端狀態）都會在 engine.play() 後呼叫本方法，
+    /// 因為 AVPlayer.play() 會把 rate 重置為 1.0。
+    private func applyPlaybackRateToEngine() {
+        guard let player = engine.avPlayerForRateControl else { return }
+        player.rate = isPlaying ? Float(playbackRate) : 0
+    }
+
+    /// 引擎內部自行續播（通話/中斷結束）也會把 rate 重置為 1.0，
+    /// 協調層無法攔截；以播放位置回報（每 0.25 秒）校正實際 rate 與
+    /// 鎖定畫面 rate，兩者僅在不一致時才寫入。
+    private func reconcilePlaybackRateAndNowPlaying() {
+        if isPlaying, let player = engine.avPlayerForRateControl,
+           player.timeControlStatus == .playing,
+           abs(Double(player.rate) - playbackRate) > 0.01 {
+            player.rate = Float(playbackRate)
+        }
+        patchNowPlayingRate()
+    }
+
+    /// 進入一起聽房間：有效倍速固定 1.0（保留使用者偏好於 UserDefaults）。
+    private func resetPlaybackRateForRoom() {
+        guard playbackRate != 1.0 else { return }
+        playbackRate = 1.0
+        applyPlaybackRateToEngine()
+        refreshNowPlaying()
+    }
+
+    /// 離開房間：恢復使用者偏好倍速。
+    private func restorePlaybackRatePreference() {
+        let saved = UserDefaults.standard.object(forKey: "playback_rate") as? Double ?? 1.0
+        playbackRate = Self.playbackRateOptions.contains(saved) ? saved : 1.0
+        applyPlaybackRateToEngine()
+        refreshNowPlaying()
+    }
+
+    // MARK: - 睡眠定時
+    //
+    // 純本機行為：到時淡出音量後只暫停本機，絕不送 sendPause 等同步
+    // 訊息。在一起聽房間內另啟用 sleepLocalPauseActive 抑制遠端狀態
+    // 把本機喚醒（房主心跳改回報虛擬進度，見 playbackProvider），
+    // 其他成員不受影響；使用者手動點播放時對齊房間進度續播。
+
+    var isSleepTimerActive: Bool {
+        sleepTimerMinutes != nil || sleepAfterCurrentTrack || sleepTimerFading
+    }
+
+    /// 剩餘時間顯示（mm:ss，超過一小時 h:mm:ss）；無分鐘定時回傳 nil。
+    var sleepTimerRemainingText: String? {
+        guard let seconds = sleepTimerRemainingSeconds else { return nil }
+        let total = max(0, seconds)
+        if total >= 3600 {
+            return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+        }
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+
+    func setSleepTimer(minutes: Int) {
+        cancelSleepFade(restoreVolume: true)
+        sleepAfterCurrentTrack = false
+        sleepTimerMinutes = minutes
+        let end = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepTimerEndDate = end
+        sleepTimerRemainingSeconds = minutes * 60
+        sleepTimerTask?.cancel()
+        sleepTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled,
+                      let deadline = self.sleepTimerEndDate else { return }
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining <= 0 {
+                    self.sleepTimerRemainingSeconds = 0
+                    await self.fireSleepTimer()
+                    return
+                }
+                self.sleepTimerRemainingSeconds = Int(ceil(remaining))
+            }
+        }
+        statusMessage = ltw.isInRoom
+            ? "睡眠定時：\(minutes) 分鐘後只暫停本機（一起聽不受影響）"
+            : "睡眠定時：\(minutes) 分鐘後淡出並暫停"
+    }
+
+    func setSleepAfterCurrentTrack() {
+        cancelSleepFade(restoreVolume: true)
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerEndDate = nil
+        sleepTimerMinutes = nil
+        sleepTimerRemainingSeconds = nil
+        sleepAfterCurrentTrack = true
+        statusMessage = ltw.isInRoom
+            ? "睡眠定時：播完本首後只暫停本機（一起聽不受影響）"
+            : "睡眠定時：播完本首後停止"
+    }
+
+    func cancelSleepTimer() {
+        let wasActive = isSleepTimerActive
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerEndDate = nil
+        sleepTimerMinutes = nil
+        sleepTimerRemainingSeconds = nil
+        sleepAfterCurrentTrack = false
+        cancelSleepFade(restoreVolume: true)
+        if wasActive {
+            statusMessage = "已取消睡眠定時"
+        }
+    }
+
+    private func fireSleepTimer() async {
+        sleepTimerTask = nil
+        sleepTimerEndDate = nil
+        sleepTimerMinutes = nil
+        sleepTimerRemainingSeconds = nil
+        guard isPlaying, engine.currentTrack != nil else {
+            statusMessage = "睡眠定時已到（目前未播放）"
+            return
+        }
+        await fadeOutAndPauseLocally()
+    }
+
+    /// 約 3 秒淡出使用者音量後本機暫停，暫停後恢復原音量設定
+    /// （通話降音量以倍率疊加在使用者音量上，不受影響）。
+    private func fadeOutAndPauseLocally() async {
+        sleepFadeGeneration += 1
+        let generation = sleepFadeGeneration
+        let savedVolume = engine.volume
+        sleepFadeSavedVolume = savedVolume
+        sleepTimerFading = true
+        let steps = 15
+        for step in 1...steps {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard generation == sleepFadeGeneration else { return }
+            engine.setVolume(savedVolume * Float(steps - step) / Float(steps))
+        }
+        guard generation == sleepFadeGeneration else { return }
+        sleepTimerFading = false
+        sleepFadeSavedVolume = nil
+        activateSleepLocalPause(endOfTrack: false)
+        engine.setVolume(savedVolume)
+    }
+
+    private func cancelSleepFade(restoreVolume: Bool) {
+        guard sleepTimerFading else { return }
+        sleepFadeGeneration += 1
+        sleepTimerFading = false
+        if restoreVolume, let saved = sleepFadeSavedVolume {
+            engine.setVolume(saved)
+        }
+        sleepFadeSavedVolume = nil
+    }
+
+    /// 睡眠到時本機暫停：不走 togglePlay、不送任何一起聽同步訊息。
+    private func activateSleepLocalPause(endOfTrack: Bool) {
+        sleepPausedPositionMs = positionMs
+        sleepPausedAt = Date()
+        sleepSuppressedRemotePositionMs = positionMs
+        sleepSuppressedRemoteAt = Date()
+        sleepSuppressedRemotePlaying = true
+        engine.pause()
+        isPlaying = false
+        applyPlaybackRateToEngine()
+        if ltw.isInRoom {
+            sleepLocalPauseActive = true
+            statusMessage = endOfTrack
+                ? "本首已播完，已暫停本機播放；一起聽房間未受影響，點播放可續播並對齊房間"
+                : "睡眠定時已到，已暫停本機播放；一起聽房間未受影響，其他成員仍在播放，點播放可續播並對齊房間"
+        } else {
+            statusMessage = endOfTrack ? "本首已播完，睡眠定時停止播放" : "睡眠定時已到，已暫停播放"
+        }
+        refreshNowPlaying()
+    }
+
+    private func clearSleepLocalPause() {
+        guard sleepLocalPauseActive || sleepPausedAt != nil else { return }
+        sleepLocalPauseActive = false
+        sleepPausedAt = nil
+        sleepSuppressedRemotePositionMs = nil
+        sleepSuppressedRemoteAt = nil
+        sleepSuppressedRemotePlaying = false
+    }
+
+    /// 房間虛擬進度：本機睡眠暫停期間，房間應推進到的位置。
+    private func sleepVirtualPositionMs() -> Int64 {
+        guard sleepSuppressedRemotePlaying else {
+            return sleepSuppressedRemotePositionMs ?? sleepPausedPositionMs
+        }
+        guard let at = sleepPausedAt else { return sleepPausedPositionMs }
+        let elapsed = max(0, Date().timeIntervalSince(at))
+        return sleepPausedPositionMs + Int64(elapsed * 1000)
+    }
+
+    /// 睡眠本機暫停後手動點播放：對齊房間進度續播。
+    /// 聽眾只在本機續播、不送同步訊息；房主續播屬手動操作，照常送
+    /// sendPlay（成員本來就在播，僅校正位置）。
+    private func resumeFromSleepLocalPause() {
+        let wasController = isController
+        let virtual = sleepVirtualPositionMs()
+        let pausedPosition = sleepPausedPositionMs
+        let remotePosition = sleepSuppressedRemotePositionMs
+        let remoteAt = sleepSuppressedRemoteAt
+        let remotePlaying = sleepSuppressedRemotePlaying
+        clearSleepLocalPause()
+        guard let track = currentTrack else { return }
+
+        if wasController {
+            let duration = Int64(track.durationMs ?? 0)
+            if remotePlaying, duration > 0, virtual >= duration, queue.count > 1 {
+                // 睡眠期間房間虛擬進度已越過本首：切下一首並同步
+                switchToQueueIndex((currentIndex + 1) % queue.count)
+                return
+            }
+            var target = remotePlaying ? virtual : (remotePosition ?? pausedPosition)
+            if duration > 0 {
+                target = min(target, max(0, duration - 1000))
+            }
+            if engine.currentTrack?.stableKey != track.stableKey
+                || engine.currentTrack?.audioId != track.audioId {
+                // 睡眠期間成員已切歌：載入目前曲目並同步（手動續播）
+                startTask?.cancel()
+                startTask = Task { [weak self] in
+                    guard let self else { return }
+                    let ok = await self.startLocal(track: track, startAtMs: target,
+                                                   shouldPlay: true)
+                    guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+                    self.ltw.sendSetTrack(track: cur, queue: self.queue,
+                                          currentIndex: self.currentIndex,
+                                          positionMs: target, shouldPlay: true,
+                                          repeatMode: self.repeatMode,
+                                          shuffleEnabled: self.shuffleEnabled)
+                }
+                statusMessage = "已續播並對齊一起聽進度"
+                return
+            }
+            positionMs = target
+            engine.seek(to: Double(target) / 1000.0)
+            engine.play()
+            isPlaying = true
+            applyPlaybackRateToEngine()
+            refreshNowPlaying()
+            if ltw.isInRoom {
+                ltw.sendPlay(positionMs: target, track: track, queue: queue,
+                             currentIndex: currentIndex, repeatMode: repeatMode,
+                             shuffleEnabled: shuffleEnabled)
+            }
+            statusMessage = "已續播並對齊一起聽進度"
+            return
+        }
+
+        var target = remotePosition ?? virtual
+        if remotePlaying, let remoteAt {
+            target += Int64(max(0, Date().timeIntervalSince(remoteAt)) * 1000)
+        }
+        if engine.currentTrack?.stableKey == track.stableKey,
+           engine.currentTrack?.audioId == track.audioId {
+            positionMs = target
+            engine.seek(to: Double(target) / 1000.0)
+            if remotePlaying {
+                engine.play()
+                isPlaying = true
+            } else {
+                engine.pause()
+                isPlaying = false
+            }
+            applyPlaybackRateToEngine()
+            refreshNowPlaying()
+        } else {
+            // 睡眠期間房間已切歌：載入目前曲目並對齊進度（不送同步訊息）
+            startTask?.cancel()
+            startTask = Task { [weak self] in
+                guard let self else { return }
+                await self.startLocal(track: track, startAtMs: target,
+                                      shouldPlay: remotePlaying)
+            }
+        }
+        statusMessage = remotePlaying
+            ? "已續播並對齊一起聽進度"
+            : "已對齊一起聽進度（房間目前暫停）"
+    }
+
+    // MARK: - 下一首播放 / 加入佇列
+
+    /// 插入到目前曲目之後，下一首播放。佇列為空時直接播放該曲。
+    func playNext(_ track: Track) {
+        insertIntoQueue(track, playNext: true)
+    }
+
+    /// 加入佇列尾端。佇列為空時直接播放該曲。
+    func enqueue(_ track: Track) {
+        insertIntoQueue(track, playNext: false)
+    }
+
+    private func insertIntoQueue(_ track: Track, playNext: Bool) {
+        if track.channelId == SourceRegistry.spotifyId {
+            // Spotify 曲目先換源成可本機播放曲目再入列（一起聽成員也才能播）
+            let item = SpotifyTrackItem(
+                id: track.audioId, name: track.name,
+                artists: track.artist.components(separatedBy: " / "),
+                album: track.album, durationMs: track.durationMs,
+                coverUrl: track.coverUrl, uri: "spotify:track:\(track.audioId)",
+                previewUrl: track.streamUrl, externalUrl: nil)
+            Task { [weak self] in
+                guard let self else { return }
+                guard let playable = await self.convertSpotifyToPlayable(item) else {
+                    self.statusMessage = "換源失敗，無法加入佇列：\(track.name)"
+                    return
+                }
+                self.insertResolvedIntoQueue(playable, playNext: playNext)
+            }
+            return
+        }
+        insertResolvedIntoQueue(track, playNext: playNext)
+    }
+
+    private func insertResolvedIntoQueue(_ track: Track, playNext: Bool) {
+        guard !queue.isEmpty else {
+            Task { await playTrack(track) }
+            return
+        }
+        if playNext {
+            queue.insert(track, at: min(currentIndex + 1, queue.count))
+        } else {
+            queue.append(track)
+        }
+        statusMessage = playNext
+            ? "已加入下一首播放：\(track.name)"
+            : "已加入佇列：\(track.name)"
+        // 一起聽：同步新佇列給成員（SET_QUEUE，不觸發切歌）；
+        // 睡眠本機暫停期間不同步，避免把本機暫停狀態送進房間。
+        if ltw.isInRoom, !sleepLocalPauseActive {
+            ltw.sendSetQueue(queue: queue, currentIndex: currentIndex,
+                             positionMs: positionMs, shouldPlay: isPlaying,
+                             repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
         }
     }
 
@@ -507,10 +951,19 @@ final class AppCoordinator: ObservableObject {
     /// 播放「我喜歡的歌單」：Spotify 曲目逐首換源成可本機播放的曲目，
     /// 其餘來源原樣入列；一起聽房間內同步換源後佇列，成員都能播。
     func playLikedTracks(startAt index: Int = 0) async {
-        guard !likedTracks.isEmpty else { return }
+        await playTrackList(likedTracks, startAt: index,
+                            failureMessage: "我喜歡的歌單暫時無法播放（換源失敗）")
+    }
+
+    /// 播放一批 Track（我喜歡 / 本地自建歌單共用）：Spotify 曲目逐首
+    /// 換源成可本機播放的曲目，其餘來源原樣入列；一起聽同步換源後佇列。
+    private func playTrackList(_ tracks: [Track], startAt index: Int,
+                               failureMessage: String) async {
+        clearSleepLocalPause()
+        guard !tracks.isEmpty else { return }
         var converted: [Track] = []
         var startConvertedIndex: Int?
-        for (i, track) in likedTracks.enumerated() {
+        for (i, track) in tracks.enumerated() {
             if track.channelId == SourceRegistry.spotifyId {
                 let item = SpotifyTrackItem(
                     id: track.audioId, name: track.name,
@@ -532,7 +985,7 @@ final class AppCoordinator: ObservableObject {
             }
         }
         guard !converted.isEmpty else {
-            statusMessage = "我喜歡的歌單暫時無法播放（換源失敗）"
+            statusMessage = failureMessage
             return
         }
         queue = converted
@@ -617,6 +1070,159 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    // MARK: - 本地自建歌單（我的歌單）
+    //
+    // UserDefaults JSON 持久化（key: local_playlists），做法同 likedTracks。
+    // 曲目以 Track 保存且不存串流 URL，播放時重新解析；Spotify 曲目
+    // 播放時逐首換源（同我喜歡），一起聽房間內同步換源後佇列。
+    // 換源播放中的曲目加入歌單時以原曲（Spotify）為準，同愛心收藏。
+    // 歌單增刪改名屬個人行為，不送一起聽同步訊息。
+
+    private func persistLocalPlaylists() {
+        if let data = try? JSONEncoder().encode(localPlaylists) {
+            UserDefaults.standard.set(data, forKey: "local_playlists")
+        }
+    }
+
+    private func sanitizedForLocalPlaylist(_ track: Track) -> Track {
+        var saved = originTrack(for: track)
+        saved.streamUrl = nil
+        saved.streamUrls = nil
+        return saved
+    }
+
+    /// 新建歌單；name 為空時自動命名。可同時把一首歌加入新歌單。
+    @discardableResult
+    func createLocalPlaylist(name: String, adding track: Track? = nil) -> LocalPlaylist {
+        var trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            trimmed = "我的歌單"
+            var suffix = 2
+            while localPlaylists.contains(where: { $0.name == trimmed }) {
+                trimmed = "我的歌單 \(suffix)"
+                suffix += 1
+            }
+        }
+        var playlist = LocalPlaylist(name: trimmed)
+        if let track {
+            playlist.tracks = [sanitizedForLocalPlaylist(track)]
+        }
+        localPlaylists.insert(playlist, at: 0)
+        persistLocalPlaylists()
+        statusMessage = track == nil
+            ? "已新建歌單「\(trimmed)」"
+            : "已新建歌單「\(trimmed)」並加入歌曲"
+        return playlist
+    }
+
+    func renameLocalPlaylist(id: String, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let idx = localPlaylists.firstIndex(where: { $0.id == id }) else {
+            if trimmed.isEmpty { statusMessage = "歌單名稱不能為空" }
+            return
+        }
+        localPlaylists[idx].name = trimmed
+        localPlaylists[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persistLocalPlaylists()
+        statusMessage = "已改名為「\(trimmed)」"
+    }
+
+    func deleteLocalPlaylist(id: String) {
+        guard let idx = localPlaylists.firstIndex(where: { $0.id == id }) else { return }
+        let name = localPlaylists[idx].name
+        localPlaylists.remove(at: idx)
+        persistLocalPlaylists()
+        statusMessage = "已刪除歌單「\(name)」"
+    }
+
+    func isInLocalPlaylist(_ track: Track, playlistId: String) -> Bool {
+        guard let playlist = localPlaylists.first(where: { $0.id == playlistId }) else {
+            return false
+        }
+        let key = favoriteKey(originTrack(for: track))
+        return playlist.tracks.contains { favoriteKey($0) == key }
+    }
+
+    func isCurrentTrackInLocalPlaylist(_ playlistId: String) -> Bool {
+        guard let track = currentTrack else { return false }
+        return isInLocalPlaylist(track, playlistId: playlistId)
+    }
+
+    /// 把歌曲加入本地歌單（已存在則不重複加入）。
+    @discardableResult
+    func addToLocalPlaylist(_ track: Track, playlistId: String) -> Bool {
+        guard let idx = localPlaylists.firstIndex(where: { $0.id == playlistId }) else {
+            return false
+        }
+        let saved = sanitizedForLocalPlaylist(track)
+        if localPlaylists[idx].tracks.contains(where: { favoriteKey($0) == favoriteKey(saved) }) {
+            statusMessage = "「\(saved.name)」已在歌單「\(localPlaylists[idx].name)」中"
+            return false
+        }
+        localPlaylists[idx].tracks.append(saved)
+        localPlaylists[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persistLocalPlaylists()
+        statusMessage = "已加入歌單「\(localPlaylists[idx].name)」"
+        return true
+    }
+
+    @discardableResult
+    func addCurrentTrackToLocalPlaylist(playlistId: String) -> Bool {
+        guard let track = currentTrack else { return false }
+        return addToLocalPlaylist(track, playlistId: playlistId)
+    }
+
+    func removeFromLocalPlaylist(_ track: Track, playlistId: String) {
+        guard let idx = localPlaylists.firstIndex(where: { $0.id == playlistId }) else {
+            return
+        }
+        let key = favoriteKey(originTrack(for: track))
+        localPlaylists[idx].tracks.removeAll { favoriteKey($0) == key }
+        localPlaylists[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persistLocalPlaylists()
+        statusMessage = "已從歌單移除"
+    }
+
+    func removeLocalPlaylistTracks(playlistId: String, at offsets: IndexSet) {
+        guard let idx = localPlaylists.firstIndex(where: { $0.id == playlistId }) else {
+            return
+        }
+        for offset in offsets.sorted(by: >) where offset < localPlaylists[idx].tracks.count {
+            localPlaylists[idx].tracks.remove(at: offset)
+        }
+        localPlaylists[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persistLocalPlaylists()
+    }
+
+    func moveLocalPlaylistTracks(playlistId: String, from offsets: IndexSet, to destination: Int) {
+        guard let idx = localPlaylists.firstIndex(where: { $0.id == playlistId }) else {
+            return
+        }
+        var tracks = localPlaylists[idx].tracks
+        let moving = offsets.sorted().compactMap { $0 < tracks.count ? tracks[$0] : nil }
+        for offset in offsets.sorted(by: >) where offset < tracks.count {
+            tracks.remove(at: offset)
+        }
+        let insertAt = min(max(0, destination - offsets.filter { $0 < destination }.count),
+                           tracks.count)
+        tracks.insert(contentsOf: moving, at: insertAt)
+        localPlaylists[idx].tracks = tracks
+        localPlaylists[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        persistLocalPlaylists()
+    }
+
+    /// 播放本地歌單（播放全部或從指定曲目開始）。
+    func playLocalPlaylist(id: String, startAt index: Int = 0) async {
+        guard let playlist = localPlaylists.first(where: { $0.id == id }),
+              !playlist.tracks.isEmpty else {
+            statusMessage = "歌單是空的，先加入歌曲吧"
+            return
+        }
+        await playTrackList(playlist.tracks, startAt: index,
+                            failureMessage: "歌單暫時無法播放（換源失敗）")
+    }
+
     // MARK: - Room hosting / joining
     /// 创建房间；成功返回 nil，失败返回错误文案
     func createRoom(server: String?) async -> String? {
@@ -640,6 +1246,7 @@ final class AppCoordinator: ObservableObject {
         do {
             let link = try await ltw.createRoom(server: server, snapshot: snapshot)
             isController = ltw.isController
+            resetPlaybackRateForRoom()
             if let state = ltw.roomState {
                 applyRoomState(state)
             }
@@ -658,6 +1265,7 @@ final class AppCoordinator: ObservableObject {
         do {
             try await ltw.joinRoom(server: server, invite: invite)
             isController = ltw.isController
+            resetPlaybackRateForRoom()
             if let state = ltw.roomState {
                 applyRemoteState(state, expectedPositionMs: nil,
                                  receivedAtMs: LTWClient.nowMs(), causedByMe: false)
@@ -674,8 +1282,10 @@ final class AppCoordinator: ObservableObject {
     func leaveRoom() {
         startTask?.cancel()
         startTask = nil
+        clearSleepLocalPause()
         Task { await ltw.leave() }
         isController = false
+        restorePlaybackRatePreference()
         statusMessage = "已离开房间"
     }
 
@@ -705,8 +1315,10 @@ final class AppCoordinator: ObservableObject {
 
         case .roomClosed(let reason):
             isController = false
+            clearSleepLocalPause()
             engine.pause()
             isPlaying = false
+            restorePlaybackRatePreference()
             refreshNowPlaying()
             if let reason, !reason.isEmpty {
                 statusMessage = "房间已关闭：\(reason)"
@@ -748,6 +1360,7 @@ final class AppCoordinator: ObservableObject {
     private func applyRemoteState(_ state: RoomState, expectedPositionMs: Int64?,
                                   receivedAtMs: Int64, causedByMe: Bool) {
         if causedByMe { return }
+        if playbackRate != 1.0 { playbackRate = 1.0 }
         applyRoomState(state)
         guard let track = currentTrack else { return }
         let shouldPlay = (state.playback?.state ?? "paused") == "playing"
@@ -760,6 +1373,20 @@ final class AppCoordinator: ObservableObject {
         } else {
             let serverNow = now + ltw.serverTimeOffsetMs
             target = state.estimatedPositionMs(serverNowMs: serverNow)
+        }
+
+        if sleepLocalPauseActive {
+            // 睡眠定時只停本機：記錄房間最新進度供手動續播對齊，
+            // 不喚醒本機、也不送任何同步訊息。
+            sleepSuppressedRemotePositionMs = target
+            sleepSuppressedRemoteAt = Date()
+            sleepSuppressedRemotePlaying = shouldPlay
+            sleepPausedPositionMs = target
+            sleepPausedAt = Date()
+            engine.pause()
+            isPlaying = false
+            refreshNowPlaying()
+            return
         }
 
         let sameTrack = engine.currentTrack?.stableKey == track.stableKey
@@ -777,6 +1404,7 @@ final class AppCoordinator: ObservableObject {
 
         if shouldPlay != isPlaying {
             if shouldPlay { engine.play(); isPlaying = true } else { engine.pause(); isPlaying = false }
+            applyPlaybackRateToEngine()
         }
         let drift = abs(positionMs - target)
         let threshold: Int64 = shouldPlay ? 900 : 400
@@ -791,6 +1419,13 @@ final class AppCoordinator: ObservableObject {
     // MARK: - Track ended
     private func handleTrackEnded() {
         guard let finished = currentTrack else { return }
+        // 睡眠定時「播完本首停止」優先於單曲循環與自動切歌：
+        // 只停本機，不送 trackFinished、不推進房間。
+        if sleepAfterCurrentTrack {
+            sleepAfterCurrentTrack = false
+            activateSleepLocalPause(endOfTrack: true)
+            return
+        }
         // 听众播完不自行切歌，等房主推进（下一次状态同步会切歌）
         if ltw.isInRoom && !isController {
             isPlaying = false
@@ -802,6 +1437,8 @@ final class AppCoordinator: ObservableObject {
             engine.play()
             isPlaying = true
             positionMs = 0
+            applyPlaybackRateToEngine()
+            refreshNowPlaying()
             if ltw.isInRoom {
                 ltw.sendPlay(positionMs: 0, track: finished, queue: queue, currentIndex: currentIndex,
                              repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
@@ -1787,3 +2424,21 @@ private struct StreamResolveFailure: Error {
 }
 
 private typealias StreamResolveResult = Result<ResolvedAudio, StreamResolveFailure>
+
+// MARK: - AudioEngine 倍速橋接
+//
+// AudioEngine 目前未公開播放倍速 API（player 為 private），且本次
+// 檔案分工不修改 AudioEngine.swift。倍速存取集中在此一處：以反射
+// 取得引擎目前的 AVPlayer 並設定 rate；引擎日後提供 setRate(_:)
+// 公開方法時，刪除本 extension 並改呼叫該方法即可，其餘倍速邏輯
+// （暫停/續播、NowPlaying rate、房間內固定 1.0）不需更動。
+extension AudioEngine {
+    var avPlayerForRateControl: AVPlayer? {
+        for child in Mirror(reflecting: self).children {
+            if child.label == "player" {
+                return child.value as? AVPlayer
+            }
+        }
+        return nil
+    }
+}
