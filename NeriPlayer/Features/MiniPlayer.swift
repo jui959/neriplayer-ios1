@@ -70,37 +70,10 @@ struct MiniPlayer: View {
                 Text(app.currentTrack?.name ?? "未播放")
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(app.currentTrack?.artist ?? "")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if let badge = audioBadge {
-                        Text(badge)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.pink)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Color.pink.opacity(0.14), in: Capsule())
-                    }
-                    if let quality = app.activeQualityLabel, !quality.isEmpty {
-                        Text(quality)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.accentColor)
-                            .lineLimit(1)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.12), in: Capsule())
-                    }
-                    if let notice = app.activeAudioNotice, !notice.isEmpty {
-                        Text(notice)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
-                    }
-                }
+                MiniPlayerBadges(artist: app.currentTrack?.artist ?? "",
+                                 audioBadge: audioBadge,
+                                 quality: app.activeQualityLabel,
+                                 notice: app.activeAudioNotice)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -177,5 +150,41 @@ struct MiniPlayerHost<Content: View>: View {
                 }
             }
             .animation(.easeInOut(duration: 0.22), value: app.currentTrack?.stableKey)
+    }
+}
+
+
+private struct MiniPlayerBadges: View {
+    let artist: String
+    let audioBadge: String?
+    let quality: String?
+    let notice: String?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(artist)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+            if let audioBadge {
+                badgeText(audioBadge, color: .pink)
+            }
+            if let quality, !quality.isEmpty {
+                badgeText(quality, color: .accentColor)
+            }
+            if let notice, !notice.isEmpty {
+                badgeText(notice, color: .orange)
+            }
+        }
+    }
+
+    private func badgeText(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 9, weight: .medium))
+            .foregroundColor(color)
+            .lineLimit(1)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(color.opacity(0.14), in: Capsule())
     }
 }
