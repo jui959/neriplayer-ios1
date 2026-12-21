@@ -1,27 +1,27 @@
 import Foundation
 
-/// 网易云无法播放时的替代音源匹配规则，逐条对齐原版 NeriPlayer：
-/// - `PlayerManagerNeteaseAutoSourceSwitch.kt`（B 站自动换源查询、评分、选页、接受阈值）
-/// - `PlayerManagerNeteaseLocalFallback.kt`（本地曲库匹配：时长容差 8s，标题/歌手精确匹配）
-/// - `PlaybackThresholds.kt` 等失败重试与连续失败策略
+/// 網易雲無法播放時的替代音源匹配規則，逐條對齊原版 NeriPlayer：
+/// - `PlayerManagerNeteaseAutoSourceSwitch.kt`（B 站自動換源查詢、評分、選頁、接受閾值）
+/// - `PlayerManagerNeteaseLocalFallback.kt`（本地曲庫匹配：時長容差 8s，標題/歌手精確匹配）
+/// - `PlaybackThresholds.kt` 等失敗重試與連續失敗策略
 enum AutoSourceSwitch {
 
-    /// 原版 NETEASE_AUTO_SOURCE_SEARCH_LIMIT：每个查询最多取评分最高的 6 个候选
+    /// 原版 NETEASE_AUTO_SOURCE_SEARCH_LIMIT：每個查詢最多取評分最高的 6 個候選
     static let searchLimit = 6
-    /// 原版 NETEASE_AUTO_SOURCE_MIN_ACCEPT_SCORE：候选 + 分 P 得分低于 70 不接受
+    /// 原版 NETEASE_AUTO_SOURCE_MIN_ACCEPT_SCORE：候選 + 分 P 得分低於 70 不接受
     static let minAcceptScore = 70
-    /// 原版 NETEASE_AUTO_SOURCE_FALLBACK_LIMIT：除主候选外最多保留 2 个备用候选
+    /// 原版 NETEASE_AUTO_SOURCE_FALLBACK_LIMIT：除主候選外最多保留 2 個備用候選
     static let fallbackLimit = 2
-    /// 原版 SONG_URL_RESOLUTION_RETRY_COUNT：瞬时失败最多重试 5 次
+    /// 原版 SONG_URL_RESOLUTION_RETRY_COUNT：瞬時失敗最多重試 5 次
     static let transientRetryCount = 5
-    /// 原版 MAX_CONSECUTIVE_FAILURES：连续播放失败上限
+    /// 原版 MAX_CONSECUTIVE_FAILURES：連續播放失敗上限
     static let maxConsecutiveFailures = 10
-    /// 原版 NETEASE_LOCAL_FALLBACK_DURATION_TOLERANCE_MS：本地匹配时长容差 8 秒
+    /// 原版 NETEASE_LOCAL_FALLBACK_DURATION_TOLERANCE_MS：本地匹配時長容差 8 秒
     static let localDurationToleranceMs = 8_000
 
-    // MARK: - 查询与时长筛选
+    // MARK: - 查詢與時長篩選
 
-    /// 原版 buildNeteaseAutoSourceQueries：`歌名 歌手`、`歌手 歌名`、`歌名`，去重并规范化空白。
+    /// 原版 buildNeteaseAutoSourceQueries：`歌名 歌手`、`歌手 歌名`、`歌名`，去重並規範化空白。
     static func buildQueries(for track: Track) -> [String] {
         let title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -41,7 +41,7 @@ enum AutoSourceSwitch {
             .joined(separator: " ")
     }
 
-    /// 原版 durationFilterForBiliSearch：按歌曲时长选择 B 站搜索时长筛选档位。
+    /// 原版 durationFilterForBiliSearch：按歌曲時長選擇 B 站搜尋時長篩選檔位。
     static func durationFilter(durationMs: Int?) -> Int {
         let durationSec = (durationMs ?? 0) / 1000
         if durationSec <= 0 { return 0 }
@@ -51,7 +51,7 @@ enum AutoSourceSwitch {
         return 4
     }
 
-    // MARK: - 评分（原版 scoreNeteaseAutoBiliText / durationSimilarityScore）
+    // MARK: - 評分（原版 scoreNeteaseAutoBiliText / durationSimilarityScore）
 
     static func score(track: Track, title: String, author: String, durationSec: Int) -> Int {
         let normalizedTitle = normalizeText(title)
@@ -69,25 +69,25 @@ enum AutoSourceSwitch {
             score += 25
         }
         score += durationSimilarityScore(originalDurationMs: track.durationMs ?? 0, candidateDurationSec: durationSec)
-        // 伴奏/纯音乐版标题与歌手、时长往往和原曲完全一致，裸评分反而最高，
-        // 是换源后「只有音乐没有歌声」的主因之一：重扣分使其低于接受阈值。
+        // 伴奏/純音樂版標題與歌手、時長往往和原曲完全一致，裸評分反而最高，
+        // 是換源後「只有音樂沒有歌聲」的主因之一：重扣分使其低於接受閾值。
         score += accompanimentPenalty(candidateText: "\(title) \(author)", originalTitle: track.name)
         return score
     }
 
-    /// 无人声版本关键词（简繁/英日韩常见写法）。命中即重扣分；
-    /// 原曲标题本身含相同关键词（如原曲就是伴奏/纯音乐）時不扣分。
+    /// 無人聲版本關鍵詞（簡繁/英日韓常見寫法）。命中即重扣分；
+    /// 原曲標題本身含相同關鍵詞（如原曲就是伴奏/純音樂）時不扣分。
     private static let accompanimentKeywords = [
         "伴奏", "纯音乐", "純音樂", "无人声", "無人聲", "去人声", "去人聲",
         "消音版", "背景音乐", "背景音樂", "伴奏带", "伴奏帶", "卡拉ok", "卡拉OK",
         "instrumental", "offvocal", "karaoke", "minusone", "backingtrack",
         "カラオケ", "노래방", "mr版", "inst版", "铃声版", "鈴聲版", "八音盒", "音乐盒", "音樂盒"
     ]
-    /// 需以完整 token 命中才算的短关键词，避免 instant / bgm 误伤正常标题。
+    /// 需以完整 token 命中才算的短關鍵詞，避免 instant / bgm 誤傷正常標題。
     private static let accompanimentTokens: Set<String> = ["ktv", "bgm", "inst", "mr"]
 
-    /// 候选标题含无人声关键词且原曲不含时回传 -80，否则 0。
-    /// 供 B 站换源、网易云/Spotify 匹配、本地兜底共用。
+    /// 候選標題含無人聲關鍵詞且原曲不含時回傳 -80，否則 0。
+    /// 供 B 站換源、網易雲/Spotify 匹配、本地備援共用。
     static func accompanimentPenalty(candidateText: String, originalTitle: String) -> Int {
         let candidateCompact = compactText(candidateText)
         let originalCompact = compactText(originalTitle)
@@ -117,7 +117,7 @@ enum AutoSourceSwitch {
         return 0
     }
 
-    /// 原版 normalizeAutoSourceText：小写，非字母数字替换为空格，压缩空白。
+    /// 原版 normalizeAutoSourceText：小寫，非字母數字替換為空格，壓縮空白。
     static func normalizeText(_ value: String) -> String {
         let lowered = value.lowercased()
         let space = Unicode.Scalar(UInt8(32))
@@ -156,14 +156,14 @@ enum AutoSourceSwitch {
         return 0
     }
 
-    // MARK: - B 站候选筛选
+    // MARK: - B 站候選篩選
     struct PageMatch {
         let page: BilibiliAPI.VideoPageInfo
         let score: Int
     }
 
     /// 原版 selectNeteaseAutoBiliCandidate + selectNeteaseAutoBiliPage：
-    /// 候选得分（搜索结果的标题/UP 主/时长）加上分 P 得分（`分P标题 视频标题` / UP 主 / 分 P 时长），取得分最高的分 P。
+    /// 候選得分（搜尋結果的標題/UP 主/時長）加上分 P 得分（`分P標題 影片標題` / UP 主 / 分 P 時長），取得分最高的分 P。
     static func selectPage(track: Track,
                            candidate: BiliVideo,
                            videoTitle: String,
@@ -185,7 +185,7 @@ enum AutoSourceSwitch {
         return best
     }
 
-    /// 对搜索结果按候选得分降序排序并取前 N 个。
+    /// 對搜尋結果按候選得分降序排序並取前 N 個。
     static func rankCandidates(_ candidates: [BiliVideo], for track: Track) -> [BiliVideo] {
         candidates
             .map { (video: $0, score: score(track: track, title: $0.name, author: $0.author,
@@ -195,9 +195,9 @@ enum AutoSourceSwitch {
             .map { $0.video }
     }
 
-    // MARK: - 本地曲库匹配（原版 selectNeteaseLocalFallbackCandidates）
-    /// 仅当时长均有效且相差 ≤ 8 秒才算匹配；标题必须一致（iOS 本地文件名可能带歌手前缀，放宽为包含歌名），
-    /// 指定歌手时必须出现在文件名中；结果按时长接近程度排序。
+    // MARK: - 本地曲庫匹配（原版 selectNeteaseLocalFallbackCandidates）
+    /// 僅當時長均有效且相差 ≤ 8 秒才算匹配；標題必須一致（iOS 本地檔名可能帶歌手字首，放寬為包含歌名），
+    /// 指定歌手時必須出現在檔名中；結果按時長接近程度排序。
     static func selectLocalFallbackCandidates(track: Track, localTracks: [Track]) -> [Track] {
         let targetDuration = track.durationMs ?? 0
         guard targetDuration > 0 else { return [] }
@@ -216,13 +216,13 @@ enum AutoSourceSwitch {
             if abs(localDuration - targetDuration) > localDurationToleranceMs { return false }
             let localTitle = compactText(candidate.name)
             guard !localTitle.isEmpty else { return false }
-            // 本地伴奏/纯音乐文件不能冒充原曲兜底（原曲本身是伴奏除外）
+            // 本地伴奏/純音樂檔案不能冒充原曲備援（原曲本身是伴奏除外）
             guard accompanimentPenalty(candidateText: candidate.name,
                                        originalTitle: track.name) == 0 else { return false }
             let titleOK = localTitle == targetTitle || localTitle.contains(targetTitle)
             guard titleOK else { return false }
             if targetArtist.isEmpty { return true }
-            // 文件名包含歌手，或任一分隔后的歌手名命中
+            // 檔名包含歌手，或任一分隔後的歌手名命中
             if localTitle.contains(targetArtist) { return true }
             return artists.contains(where: { localTitle.contains($0) })
         }

@@ -24,13 +24,13 @@ private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-// MARK: - 歌手 / 专辑详情模型（对齐原版 NeteaseArtistDetailScreen / 专辑详情）
+// MARK: - 歌手 / 專輯詳情模型（對齊原版 NeteaseArtistDetailScreen / 專輯詳情）
 struct NeteaseArtistDetail: Identifiable, Hashable {
     let id: Int64
     let name: String
-    /// 大图封面（cover / picUrl）
+    /// 大圖封面（cover / picUrl）
     let coverUrl: String?
-    /// 头像（avatar / img1v1Url）
+    /// 頭像（avatar / img1v1Url）
     let avatarUrl: String?
     let alias: String?
     let briefDesc: String?
@@ -44,7 +44,7 @@ struct NeteaseAlbumSummary: Identifiable, Hashable {
     let coverUrl: String?
     let artistName: String?
     let artistId: Int64?
-    /// 曲目数（size）
+    /// 曲目數（size）
     let size: Int?
     let publishTimeMs: Int64?
 }
@@ -62,7 +62,7 @@ struct NeteaseAlbumDetail: Identifiable, Hashable {
     let tracks: [NeteaseSong]
 }
 
-/// 热门搜索词（/api/search/hot/detail 或 /api/search/hot）
+/// 熱門搜尋詞（/api/search/hot/detail 或 /api/search/hot）
 struct HotSearchKeyword: Identifiable, Hashable {
     let word: String
     let content: String?
@@ -71,7 +71,7 @@ struct HotSearchKeyword: Identifiable, Hashable {
     var id: String { word }
 }
 
-// MARK: - 播放地址解析结果（对齐原版 NeteasePlaybackResponseParser）
+// MARK: - 播放地址解析結果（對齊原版 NeteasePlaybackResponseParser）
 enum NeteasePlaybackFailureReason: Equatable, Sendable {
     case noPermission
     case noPlayUrl
@@ -83,12 +83,12 @@ struct NeteasePlaybackStream {
     let level: String?
     let type: String?
     let bitrateKbps: Int?
-    /// 取樣率 Hz（接口 `sr` 欄位；無損/Hi-Res 顯示用，可能缺失）。
+    /// 取樣率 Hz（介面 `sr` 欄位；無損/Hi-Res 顯示用，可能缺失）。
     let sampleRateHz: Int?
     let isPreview: Bool
 
-    /// 實際音質顯示文字，例：「超清母带 FLAC · 24bit/192kHz」級別資訊
-    /// 以接口實際回傳為準，不用請求檔位冒充。
+    /// 實際音質顯示文字，例：「超清母帶 FLAC · 24bit/192kHz」級別資訊
+    /// 以介面實際回傳為準，不用請求檔位冒充。
     var qualityLabel: String {
         let tier = StreamQuality.fromApiLevel(level)
         var parts: [String] = []
@@ -99,7 +99,7 @@ struct NeteasePlaybackStream {
             parts.append(khz == khz.rounded() ? "\(Int(khz))kHz" : String(format: "%.1fkHz", khz))
         }
         if let bitrateKbps, bitrateKbps > 0 { parts.append("\(bitrateKbps)kbps") }
-        return parts.isEmpty ? "网易云音源" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "網易雲音源" : parts.joined(separator: " · ")
     }
 }
 
@@ -110,8 +110,8 @@ enum NeteasePlaybackAttempt {
 }
 
 // MARK: - weapi crypto (double AES-CBC + RSA)
-/// 仅用于必须走 weapi 的接口（例如验证码登录）；网易云 2026-12 已对验证码登录加风控，
-/// 常规数据接口全部走明文 `/api/*` GET。
+/// 僅用於必須走 weapi 的介面（例如驗證碼登入）；網易雲 2026-12 已對驗證碼登入加風控，
+/// 常規資料介面全部走明文 `/api/*` GET。
 private extension Data {
     init(hex: String) {
         let hex = hex.isEmpty ? "0" : hex
@@ -210,26 +210,26 @@ private enum NeteaseCrypto {
 }
 
 // MARK: - API client
-/// 网易云数据层（2026-12 校准，对齐安卓原版 NeriPlayer 的登录方式）
+/// 網易雲資料層（2026-12 校準，對齊安卓原版 NeriPlayer 的登入方式）
 ///
-/// 明文 GET 接口（当前稳定可用）：
-///   /api/personalized/playlist          推荐歌单
-///   /api/personalized/newsong           新歌速递
+/// 明文 GET 介面（當前穩定可用）：
+///   /api/personalized/playlist          推薦歌單
+///   /api/personalized/newsong           新歌速遞
 ///   /api/toplist/detail                 排行榜
-///   /api/playlist/detail                歌单 / 雷达歌单详情
-///   /api/playlist/list                  分类歌单（探索页）
-///   /api/cloudsearch/pc                 搜索（带封面、歌手、专辑、歌单）
-///   /api/v1/discovery/recommend/songs   每日推荐（需登录）
-///   /api/v1/radio/get                   私人漫游（可匿名）
-///   /api/song/enhance/player/url/v1     播放地址（需登录）
-///   /api/song/lyric                     歌词
-///   /api/login/qrcode/unikey           二维码 key
-///   /api/login/qrcode/client/login     二维码轮询（801/802/803/800）
+///   /api/playlist/detail                歌單 / 雷達歌單詳情
+///   /api/playlist/list                  分類歌單（探索頁）
+///   /api/cloudsearch/pc                 搜尋（帶封面、歌手、專輯、歌單）
+///   /api/v1/discovery/recommend/songs   每日推薦（需登入）
+///   /api/v1/radio/get                   私人漫遊（可匿名）
+///   /api/song/enhance/player/url/v1     播放地址（需登入）
+///   /api/song/lyric                     歌詞
+///   /api/login/qrcode/unikey           QR Code key
+///   /api/login/qrcode/client/login     QR Code輪詢（801/802/803/800）
 ///
-/// 登录方式（与安卓原版一致，网易云已直接拦截明文验证码登录 401 ENC）：
-///   1) WebView 网页登录 https://music.163.com/m/login（手机号验证码/一键登录），捕获 MUSIC_U
-///   2) App 扫码登录
-///   3) 手动粘贴 Cookie
+/// 登入方式（與安卓原版一致，網易雲已直接攔截明文驗證碼登入 401 ENC）：
+///   1) WebView 網頁登入 https://music.163.com/m/login（手機號驗證碼/一鍵登入），捕獲 MUSIC_U
+///   2) App 掃描登入
+///   3) 手動貼上 Cookie
 @MainActor
 final class NeteaseAPI: ObservableObject {
     static let shared = NeteaseAPI()
@@ -244,19 +244,19 @@ final class NeteaseAPI: ObservableObject {
     private let base = "https://music.163.com"
     private let session = URLSession.shared
 
-    /// 雷达歌单（对齐安卓原版 NeteaseRadarPlaylistDefinitions）
+    /// 雷達歌單（對齊安卓原版 NeteaseRadarPlaylistDefinitions）
     static let radarDefinitions: [(id: Int64, name: String)] = [
-        (5_320_167_908, "时光雷达"),
-        (5_362_359_247, "宝藏雷达"),
-        (5_300_458_264, "新歌雷达"),
-        (5_327_906_368, "乐迷雷达"),
-        (5_341_776_086, "神秘雷达")
+        (5_320_167_908, "時光雷達"),
+        (5_362_359_247, "寶藏雷達"),
+        (5_300_458_264, "新歌雷達"),
+        (5_327_906_368, "樂迷雷達"),
+        (5_341_776_086, "神秘雷達")
     ]
 
-    /// 首页占位用的默认雷达歌单（封面加载后替换）
+    /// 首頁佔位用的預設雷達歌單（封面載入後替換）
     static let radarDefaults: [Playlist] = radarDefinitions.map {
         Playlist(id: $0.id, name: $0.name, coverUrl: nil, playCount: nil,
-                 trackCount: nil, creatorName: "私人雷达", desc: nil)
+                 trackCount: nil, creatorName: "私人雷達", desc: nil)
     }
 
     private static let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
@@ -273,7 +273,7 @@ final class NeteaseAPI: ObservableObject {
         }
     }
 
-    /// csrf_token 从 cookie 的 __csrf 字段解析
+    /// csrf_token 從 cookie 的 __csrf 欄位解析
     private var csrfToken: String {
         guard let cookie else { return "" }
         for item in cookie.split(separator: ";") {
@@ -287,7 +287,7 @@ final class NeteaseAPI: ObservableObject {
 
     private init() {
         // 音質預設最高（不壓縮優先）：新安裝直接超清母帶；
-        // 舊版預設是「极高」，一次性遷移把沒改過（無存值或仍是
+        // 舊版預設是「極高」，一次性遷移把沒改過（無存值或仍是
         // 舊預設 exhigh）的偏好升到最高。遷移後使用者在設定頁
         // 改的任何檔位都會保留，不再被覆寫。
         let defaults = UserDefaults.standard
@@ -333,7 +333,7 @@ final class NeteaseAPI: ObservableObject {
         return nil
     }
 
-    /// 把任意形式的 Cookie（完整 header / 换行分隔 / JSON 风格）规范成 `k=v; k2=v2`
+    /// 把任意形式的 Cookie（完整 header / 換行分隔 / JSON 風格）規範成 `k=v; k2=v2`
     func normalizedCookie(_ raw: String) -> String {
         var seen = Set<String>()
         var pairs: [(String, String)] = []
@@ -351,7 +351,7 @@ final class NeteaseAPI: ObservableObject {
         return pairs.map { "\($0.0)=\($0.1)" }.joined(separator: "; ")
     }
 
-    /// 从登录响应里提取带 MUSIC_U 的 Cookie 字符串
+    /// 從登入響應裡提取帶 MUSIC_U 的 Cookie 字串
     private func extractCookieString(json: [String: Any], response: HTTPURLResponse?) -> String? {
         if let raw = json["cookie"] as? String, raw.contains("MUSIC_U") {
             return normalizedCookie(raw)
@@ -366,7 +366,7 @@ final class NeteaseAPI: ObservableObject {
             let parsed = HTTPCookie.cookies(withResponseHeaderFields: headers, for: url)
             var map: [String: String] = [:]
             for c in parsed where c.value.isEmpty == false { map[c.name] = c.value }
-            // 手工解析（部分响应头 key 大小写 / 合并情况不同）
+            // 手工解析（部分響應頭 key 大小寫 / 合併情況不同）
             for (k, v) in headers where k.lowercased() == "set-cookie" {
                 for chunk in v.components(separatedBy: ",") {
                     let first = chunk.split(separator: ";").first.map(String.init) ?? ""
@@ -391,7 +391,7 @@ final class NeteaseAPI: ObservableObject {
 
     // MARK: - Cookie management
     /// Accept either a full cookie string or just the MUSIC_U value.
-    /// 保存后立即向网易云验证账号；无效 cookie 不会被当成"已登录"。
+    /// 儲存後立即向網易雲驗證帳號；無效 cookie 不會被當成"已登入"。
     func setCookie(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -399,7 +399,7 @@ final class NeteaseAPI: ObservableObject {
         Task { await verifyLogin() }
     }
 
-    /// 登录页/设置页统一入口：保存 Cookie 并验证账号，返回是否有效。
+    /// 登入頁/設定頁統一入口：儲存 Cookie 並驗證帳號，返回是否有效。
     @discardableResult
     func loginWithCookie(_ raw: String) async -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -410,7 +410,7 @@ final class NeteaseAPI: ObservableObject {
         return ok
     }
 
-    /// 校验当前 cookie 是否有效；无效则清除登录态。返回是否登录有效。
+    /// 校驗當前 cookie 是否有效；無效則清除登入態。返回是否登入有效。
     @discardableResult
     func verifyLogin() async -> Bool {
         guard cookie != nil else { isLoggedIn = false; return false }
@@ -431,7 +431,7 @@ final class NeteaseAPI: ObservableObject {
             isLoggedIn = true
             return true
         } catch {
-            // 网络异常时不误删已保存的 Cookie
+            // 網路異常時不誤刪已儲存的 Cookie
             return false
         }
     }
@@ -449,7 +449,7 @@ final class NeteaseAPI: ObservableObject {
         Task { await verifyLogin() }
     }
 
-    // MARK: - Search（cloudsearch/pc：带封面/歌手/专辑/歌单）
+    // MARK: - Search（cloudsearch/pc：帶封面/歌手/專輯/歌單）
     func search(keyword: String, type: SearchCategory = .song, limit: Int = 30, offset: Int = 0) async throws -> [NeteaseSong] {
         guard type == .song else { return [] }
         let data = try await apiGet("/api/cloudsearch/pc", query: [
@@ -463,7 +463,7 @@ final class NeteaseAPI: ObservableObject {
         return songs.compactMap { parseSong($0) }
     }
 
-    /// 搜索歌单 / 专辑 / 歌手，统一返回 Playlist 以便展示
+    /// 搜尋歌單 / 專輯 / 歌手，統一返回 Playlist 以便展示
     func searchCollections(keyword: String, type: SearchCategory, limit: Int = 30) async throws -> [Playlist] {
         let data = try await apiGet("/api/cloudsearch/pc", query: [
             "s": keyword, "type": String(type.rawValue), "limit": String(limit), "offset": "0",
@@ -503,10 +503,10 @@ final class NeteaseAPI: ObservableObject {
         }
     }
 
-    // MARK: - 歌手详情 / 热门歌曲 / 专辑列表（对齐原版 NeteaseClient）
-    /// 歌手详情：明文 POST `/api/artist/head/info/get`（原版 getArtistDetail，CryptoMode.API）。
+    // MARK: - 歌手詳情 / 熱門歌曲 / 專輯列表（對齊原版 NeteaseClient）
+    /// 歌手詳情：明文 POST `/api/artist/head/info/get`（原版 getArtistDetail，CryptoMode.API）。
     /// 返回 `data.artist`（cover/avatar/alias/briefDesc/musicSize/albumSize），
-    /// 旧形态顶层 `artist` 也兼容。
+    /// 舊形態頂層 `artist` 也相容。
     func artistDetail(id: Int64) async throws -> NeteaseArtistDetail? {
         let data = try await apiPostForm("/api/artist/head/info/get", params: ["id": String(id)])
         let code = intValue(data["code"]) ?? 200
@@ -530,7 +530,7 @@ final class NeteaseAPI: ObservableObject {
         )
     }
 
-    /// 歌手热门歌曲：明文 POST `/api/v1/artist/songs`（原版 getArtistSongs，order=hot）。
+    /// 歌手熱門歌曲：明文 POST `/api/v1/artist/songs`（原版 getArtistSongs，order=hot）。
     func artistTopSongs(id: Int64, limit: Int = 50, offset: Int = 0)
         async throws -> (songs: [NeteaseSong], hasMore: Bool) {
         let data = try await apiPostForm("/api/v1/artist/songs", params: [
@@ -549,8 +549,8 @@ final class NeteaseAPI: ObservableObject {
         return (songs, more && !arr.isEmpty)
     }
 
-    /// 歌手专辑列表：明文 POST `/api/artist/albums/{id}`（原版 getArtistAlbums）。
-    /// 返回 `hotAlbums`；顶层 `artist` 用作专辑歌手名兜底。
+    /// 歌手專輯列表：明文 POST `/api/artist/albums/{id}`（原版 getArtistAlbums）。
+    /// 返回 `hotAlbums`；頂層 `artist` 用作專輯歌手名備援。
     func artistAlbums(id: Int64, limit: Int = 30, offset: Int = 0)
         async throws -> (albums: [NeteaseAlbumSummary], hasMore: Bool) {
         let data = try await apiPostForm("/api/artist/albums/\(id)", params: [
@@ -571,10 +571,10 @@ final class NeteaseAPI: ObservableObject {
         return (albums, more && !arr.isEmpty)
     }
 
-    // MARK: - 专辑详情
-    /// 专辑详情 + 曲目：先明文 GET `/api/album/{id}`，
-    /// 失败 / 无数据时回退 weapi `/weapi/v1/album/{id}`（原版 getAlbumDetail）。
-    /// 两者返回形态一致：顶层 `album` + `songs`。
+    // MARK: - 專輯詳情
+    /// 專輯詳情 + 曲目：先明文 GET `/api/album/{id}`，
+    /// 失敗 / 無資料時回退 weapi `/weapi/v1/album/{id}`（原版 getAlbumDetail）。
+    /// 兩者返回形態一致：頂層 `album` + `songs`。
     func albumDetail(id: Int64) async throws -> NeteaseAlbumDetail? {
         var plainDetail: NeteaseAlbumDetail?
         if let data = try? await apiGet("/api/album/\(id)", query: ["timestamp": "\(nowMs())"]) {
@@ -583,7 +583,7 @@ final class NeteaseAPI: ObservableObject {
                 return plainDetail
             }
         }
-        // 明文接口失败或回空曲目时回退 weapi（原版路径）；weapi 也拿不到曲目则用明文结果兜底
+        // 明文介面失敗或回空曲目時回退 weapi（原版路徑）；weapi 也拿不到曲目則用明文結果備援
         do {
             let (data, _) = try await weapiRaw(path: "/weapi/v1/album/\(id)", params: [
                 "n": "100000",
@@ -648,10 +648,10 @@ final class NeteaseAPI: ObservableObject {
         )
     }
 
-    // MARK: - 热门搜索
-    /// 热门搜索词：先 `/api/search/hot/detail`（data[].searchWord/content/score），
-    /// 抓不到再试 `/api/search/hot`（result.hots[].first）。
-    /// 两者都失败返回空数组（调用方只显示搜索历史，不用假数据填充）。
+    // MARK: - 熱門搜尋
+    /// 熱門搜尋詞：先 `/api/search/hot/detail`（data[].searchWord/content/score），
+    /// 抓不到再試 `/api/search/hot`（result.hots[].first）。
+    /// 兩者都失敗返回空陣列（呼叫方只顯示搜尋歷史，不用假資料填充）。
     func hotSearchKeywords(limit: Int = 20) async -> [HotSearchKeyword] {
         if let data = try? await apiGet("/api/search/hot/detail", query: ["timestamp": "\(nowMs())"]),
            (intValue(data["code"]) ?? 200) == 200,
@@ -687,7 +687,7 @@ final class NeteaseAPI: ObservableObject {
         return out
     }
 
-    /// 去 HTML 标签 + trim，空串返回 nil（搜索结果 name 可能带 <em> 高亮）。
+    /// 去 HTML 標籤 + trim，空串返回 nil（搜尋結果 name 可能帶 <em> 高亮）。
     private func cleanText(_ raw: String?) -> String? {
         guard let raw else { return nil }
         let stripped = raw
@@ -702,8 +702,8 @@ final class NeteaseAPI: ObservableObject {
         return s
     }
 
-    // MARK: - Play URL（对齐原版 NeteasePlaybackUrls / NeteasePlaybackResponseParser）
-    /// 原版音质降级顺序：从用户所选音质起逐级向下尝试。
+    // MARK: - Play URL（對齊原版 NeteasePlaybackUrls / NeteasePlaybackResponseParser）
+    /// 原版音質降級順序：從使用者所選音質起逐級向下嘗試。
     static let qualityFallbackOrder: [String] = [
         "jymaster", "sky", "jyeffect", "hires", "lossless", "exhigh", "higher", "standard"
     ]
@@ -719,12 +719,12 @@ final class NeteaseAPI: ObservableObject {
         return out
     }
 
-    /// 单次解析 `/api/song/enhance/player/url/v1`。
-    /// 业务结果（含 301 需要登录、无版权 / 无地址）以 `NeteasePlaybackAttempt` 返回；
-    /// 网络 / 响应异常向上抛出，由调用方按瞬时失败重试。
+    /// 單次解析 `/api/song/enhance/player/url/v1`。
+    /// 業務結果（含 301 需要登入、無版權 / 無地址）以 `NeteasePlaybackAttempt` 返回；
+    /// 網路 / 響應異常向上丟擲，由呼叫方按瞬時失敗重試。
     func fetchPlayback(id: String, level: String) async throws -> NeteasePlaybackAttempt {
-        // 不壓縮優先：无损以上檔位必須要求 flac 編碼，
-        // 寫死 aac 會讓接口回傳有損 m4a，等於白選無損。
+        // 不壓縮優先：無損以上檔位必須要求 flac 編碼，
+        // 寫死 aac 會讓介面回傳有損 m4a，等於白選無損。
         let losslessLevels: Set<String> = ["lossless", "hires", "jyeffect", "sky", "jymaster"]
         let encodeType = losslessLevels.contains(level.lowercased()) ? "flac" : "aac"
         let data = try await apiGet("/api/song/enhance/player/url/v1", query: [
@@ -759,7 +759,7 @@ final class NeteaseAPI: ObservableObject {
         return nil
     }
 
-    /// 只要接口明确给出 `freeTrialInfo`（非 null）就按试听片段处理。
+    /// 只要介面明確給出 `freeTrialInfo`（非 null）就按試聽片段處理。
     static func hasPreviewInfo(_ obj: [String: Any]) -> Bool {
         guard let raw = obj["freeTrialInfo"] else { return false }
         return !(raw is NSNull)
@@ -807,7 +807,7 @@ final class NeteaseAPI: ObservableObject {
         return nil
     }
 
-    /// 兼容旧调用：解析到可用地址返回 URL，否则 nil（业务失败不抛错）。
+    /// 相容舊呼叫：解析到可用地址返回 URL，否則 nil（業務失敗不拋錯）。
     func playUrl(id: String, level: String? = nil) async throws -> String? {
         let attempt = try await fetchPlayback(id: id, level: level ?? quality.apiLevel)
         if case .success(let stream) = attempt { return stream.url }
@@ -842,7 +842,7 @@ final class NeteaseAPI: ObservableObject {
         ])
         var result = Self.extractLyrics(data)
         if (result.lrc ?? "").isEmpty && (result.yrc ?? "").isEmpty {
-            // 舊接口在部分地區 / 部分歌曲回空時，改打新版 lyric/v1 再試一次，
+            // 舊介面在部分地區 / 部分歌曲回空時，改打新版 lyric/v1 再試一次，
             // 不要一次失敗就讓歌詞頁空白。
             if let v1 = try? await apiGet("/api/song/lyric/v1", query: [
                 "id": id, "cp": "false", "tv": "0", "lv": "0", "rv": "0",
@@ -865,7 +865,7 @@ final class NeteaseAPI: ObservableObject {
         return (lrc, yrc, translated)
     }
 
-    // MARK: - 首页：推荐歌单
+    // MARK: - 首頁：推薦歌單
     func personalizedPlaylists(limit: Int = 12) async throws -> [Playlist] {
         let data = try await apiGet("/api/personalized/playlist", query: [
             "limit": String(limit), "timestamp": "\(nowMs())"
@@ -874,7 +874,7 @@ final class NeteaseAPI: ObservableObject {
         return arr.compactMap { parsePlaylist($0) }
     }
 
-    // MARK: - 首页：雷达歌单（私人雷达系列）
+    // MARK: - 首頁：雷達歌單（私人雷達系列）
     func radarPlaylists() async -> [Playlist] {
         var result: [Playlist] = []
         for def in Self.radarDefinitions {
@@ -884,16 +884,16 @@ final class NeteaseAPI: ObservableObject {
                 let name = parsed.name.isEmpty ? def.name : parsed.name
                 result.append(Playlist(id: def.id, name: name, coverUrl: parsed.coverUrl,
                                        playCount: nil, trackCount: parsed.trackCount,
-                                       creatorName: "私人雷达", desc: parsed.desc))
+                                       creatorName: "私人雷達", desc: parsed.desc))
             } else {
                 result.append(Playlist(id: def.id, name: def.name, coverUrl: nil, playCount: nil,
-                                       trackCount: nil, creatorName: "私人雷达", desc: nil))
+                                       trackCount: nil, creatorName: "私人雷達", desc: nil))
             }
         }
         return result
     }
 
-    // MARK: - 首页：新歌速递
+    // MARK: - 首頁：新歌速遞
     func newSongs() async throws -> [NeteaseSong] {
         let data = try await apiGet("/api/personalized/newsong", query: ["type": "recommend"])
         guard let arr = data["result"] as? [[String: Any]] else { return [] }
@@ -907,9 +907,9 @@ final class NeteaseAPI: ObservableObject {
         }
     }
 
-    // MARK: - 首页：每日推荐（需登录）
-    /// 明文 `/api/v1/discovery/recommend/songs` 返回 `recommend` 数组；
-    /// 未登录时返回空数组，登录后返回你的每日推荐。
+    // MARK: - 首頁：每日推薦（需登入）
+    /// 明文 `/api/v1/discovery/recommend/songs` 返回 `recommend` 陣列；
+    /// 未登入時返回空陣列，登入後返回你的每日推薦。
     func dailyRecommendSongs() async throws -> [NeteaseSong] {
         guard isLoggedIn else { throw NeteaseError.notLoggedIn }
         let data = try await apiGet("/api/v1/discovery/recommend/songs", query: ["timestamp": "\(nowMs())"])
@@ -926,8 +926,8 @@ final class NeteaseAPI: ObservableObject {
         }
     }
 
-    // MARK: - 首页：私人漫游 / 私人 FM（可匿名）
-    /// 每次 `/api/v1/radio/get` 返回一批歌曲；多次请求合并去重，得到可直接连播的队列。
+    // MARK: - 首頁：私人漫遊 / 私人 FM（可匿名）
+    /// 每次 `/api/v1/radio/get` 返回一批歌曲；多次請求合併去重，得到可直接連播的佇列。
     func personalFmSongs(maxBatches: Int = 4) async throws -> [NeteaseSong] {
         var result: [NeteaseSong] = []
         var seen = Set<Int64>()
@@ -956,7 +956,7 @@ final class NeteaseAPI: ObservableObject {
         return result
     }
 
-    // MARK: - 排行榜（榜单列表）
+    // MARK: - 排行榜（榜單列表）
     func rankings() async throws -> [Ranking] {
         let data = try await apiGet("/api/toplist/detail", query: ["timestamp": "\(nowMs())"])
         guard let arr = data["list"] as? [[String: Any]] else { return [] }
@@ -973,7 +973,7 @@ final class NeteaseAPI: ObservableObject {
         }
     }
 
-    // MARK: - 探索页：分类歌单
+    // MARK: - 探索頁：分類歌單
     func playlistList(cat: String, limit: Int = 20, offset: Int = 0) async throws -> [Playlist] {
         let data = try await apiGet("/api/playlist/list", query: [
             "cat": cat,
@@ -989,10 +989,10 @@ final class NeteaseAPI: ObservableObject {
         return arr.compactMap { parsePlaylist($0) }
     }
 
-    // MARK: - 歌单详情
+    // MARK: - 歌單詳情
     func playlistDetail(id: Int64) async throws -> PlaylistDetail? {
         let data = try await apiGet("/api/playlist/detail", query: ["id": String(id), "n": "1000", "s": "0"])
-        // 明文接口返回顶层 result
+        // 明文介面返回頂層 result
         let pl = (data["playlist"] as? [String: Any]) ?? (data["result"] as? [String: Any])
         guard let pl else { return nil }
         let pid = int64Value(pl["id"]) ?? id
@@ -1018,14 +1018,14 @@ final class NeteaseAPI: ObservableObject {
                               creatorName: creator, trackCount: count, tracks: tracks)
     }
 
-    /// 单曲详情（链接解析用）
+    /// 單曲詳情（連結解析用）
     func songDetail(id: Int64) async throws -> NeteaseSong? {
         let data = try await apiGet("/api/song/detail", query: ["ids": "[\(id)]"])
         guard let arr = data["songs"] as? [[String: Any]] else { return nil }
         return arr.compactMap { parseSong($0) }.first
     }
 
-    /// 批量获取歌曲详情
+    /// 批次獲取歌曲詳情
     private func songDetails(ids: [Int64]) async throws -> [NeteaseSong] {
         let idStrings = ids.map { String($0) }.joined(separator: ",")
         let data = try await apiGet("/api/song/detail", query: ["ids": "[\(idStrings)]"])
@@ -1049,7 +1049,7 @@ final class NeteaseAPI: ObservableObject {
         }
     }
 
-    // MARK: - 我的歌单
+    // MARK: - 我的歌單
     func myPlaylists() async throws -> [Playlist] {
         guard let uid else { throw NeteaseError.notLoggedIn }
         let data = try await apiGet("/api/user/playlist", query: [
@@ -1059,8 +1059,8 @@ final class NeteaseAPI: ObservableObject {
         return arr.compactMap { parsePlaylist($0) }
     }
 
-    // MARK: - 我的雲盤（對照 upstream getCloudSongsCancellable）
-    /// 分頁取得雲盤歌曲：weapi POST /weapi/v1/cloud/get（offset/limit，需登入）。
+    // MARK: - 我的雲端硬碟（對照 upstream getCloudSongsCancellable）
+    /// 分頁取得雲端硬碟歌曲：weapi POST /weapi/v1/cloud/get（offset/limit，需登入）。
     /// weapi 回非 200（非登入失效）時再試明文 /api/v1/cloud/get，兩者皆失敗才丟錯；
     /// code 301 一律視為登入失效（NeteaseError.notLoggedIn），由 UI 引導重新登入。
     /// 解析見 NeteaseCloudParser（對照 upstream NeteaseCloudMapping）。
@@ -1088,7 +1088,7 @@ final class NeteaseAPI: ObservableObject {
         }
     }
 
-    // MARK: - 账号信息
+    // MARK: - 帳號資訊
     func fetchAccount() async {
         guard let data = try? await apiGet("/api/w/nuser/account/get", query: [:]) else { return }
         if let account = data["account"] as? [String: Any], let id = int64Value(account["id"]), id != 0 {
@@ -1103,18 +1103,18 @@ final class NeteaseAPI: ObservableObject {
         isLoggedIn = (uid != nil)
     }
 
-    // MARK: - 登录：发送验证码
+    // MARK: - 登入：傳送驗證碼
     func sendCaptcha(phone: String) async throws {
         let data = try await apiGet("/api/sms/captcha/sent", query: ["cellphone": phone, "timestamp": "\(nowMs())"])
         let code = intValue(data["code"]) ?? -1
         if code != 200 {
-            throw NeteaseError.apiError(code, message(data) ?? "验证码发送失败")
+            throw NeteaseError.apiError(code, message(data) ?? "驗證碼傳送失敗")
         }
     }
 
-    // MARK: - 登录：验证码登录（weapi 加密）
-    /// 2026-12 起网易云会以 8821 风控要求「切换登录方式」，明文接口返回 401 ENC。
-    /// 这里按原版做加密请求；若仍被风控会抛出明确中文提示，引导改用网页/扫码登录。
+    // MARK: - 登入：驗證碼登入（weapi 加密）
+    /// 2026-12 起網易雲會以 8821 風控要求「切換登入方式」，明文介面返回 401 ENC。
+    /// 這裡按原版做加密請求；若仍被風控會丟擲明確中文提示，引導改用網頁/掃描登入。
     func loginByCaptcha(phone: String, captcha: String) async throws {
         let params: [String: Any] = [
             "phone": phone,
@@ -1131,24 +1131,24 @@ final class NeteaseAPI: ObservableObject {
                 let ok = await verifyLogin()
                 if !ok {
                     clearCookie()
-                    throw NeteaseError.apiError(-1, "登录成功但账号校验失败，请重试")
+                    throw NeteaseError.apiError(-1, "登入成功但帳號校驗失敗，請重試")
                 }
                 return
             }
-            throw NeteaseError.apiError(-1, "登录成功但未返回 Cookie，请改用网页登录")
+            throw NeteaseError.apiError(-1, "登入成功但未返回 Cookie，請改用網頁登入")
         }
         if [8821, 8810, -462, -460].contains(code) {
-            throw NeteaseError.apiError(code, "网易云风控要求切换登录方式，请改用「网页登录」或「扫码登录」")
+            throw NeteaseError.apiError(code, "網易雲風控要求切換登入方式，請改用「網頁登入」或「掃描登入」")
         }
         throw NeteaseError.apiError(code, message(data))
     }
 
-    // MARK: - 登录：二维码 key
+    // MARK: - 登入：QR Code key
     func requestQRCodeKey() async throws -> String {
         let data = try await apiGet("/api/login/qrcode/unikey", query: ["type": "1", "timestamp": "\(nowMs())"])
         let code = intValue(data["code"]) ?? -1
         if code != 200 {
-            throw NeteaseError.apiError(code, message(data) ?? "获取二维码失败")
+            throw NeteaseError.apiError(code, message(data) ?? "獲取QR Code失敗")
         }
         guard let key = data["unikey"] as? String, !key.isEmpty else {
             throw NeteaseError.badResponse
@@ -1156,8 +1156,8 @@ final class NeteaseAPI: ObservableObject {
         return key
     }
 
-    // MARK: - 登录：二维码轮询
-    /// 明文接口 `/api/login/qrcode/client/login`：800 过期 / 801 等待 / 802 已扫码待确认 / 803 成功
+    // MARK: - 登入：QR Code輪詢
+    /// 明文介面 `/api/login/qrcode/client/login`：800 過期 / 801 等待 / 802 已掃描待確認 / 803 成功
     func checkQRCode(key: String) async throws -> QRLoginResult {
         let (data, response) = try await apiGetRaw("/api/login/qrcode/client/login", query: [
             "key": key, "type": "1", "timestamp": "\(nowMs())"
@@ -1172,15 +1172,15 @@ final class NeteaseAPI: ObservableObject {
             if let c = extractCookieString(json: data, response: response), c.contains("MUSIC_U") {
                 return .success(cookie: c, uid: nil, nickname: nil)
             }
-            return .failed("登录已确认但未取得 Cookie，请重试或改用网页登录")
+            return .failed("登入已確認但未取得 Cookie，請重試或改用網頁登入")
         case 8821, 8810, -462, -460:
-            return .failed("网易云限制了该二维码（\(code)），请改用网页登录")
+            return .failed("網易雲限制了該QR Code（\(code)），請改用網頁登入")
         default:
-            return .failed(message(data) ?? "二维码登录失败（\(code)）")
+            return .failed(message(data) ?? "QR Code登入失敗（\(code)）")
         }
     }
 
-    /// 保留旧接口：扫码成功后异步验证
+    /// 保留舊介面：掃描成功後非同步驗證
     func completeQRLogin(cookie: String) {
         applyLoginCookie(cookie)
     }
@@ -1218,8 +1218,8 @@ final class NeteaseAPI: ObservableObject {
         return result.0
     }
 
-    /// 明文 POST 表单（原版 CryptoMode.API：参数不加密、form-urlencoded），
-    /// 歌手详情 / 热门歌曲 / 专辑列表等接口走这条。
+    /// 明文 POST 表單（原版 CryptoMode.API：引數不加密、form-urlencoded），
+    /// 歌手詳情 / 熱門歌曲 / 專輯列表等介面走這條。
     func apiPostForm(_ path: String, params: [String: String]) async throws -> [String: Any] {
         guard let url = URL(string: base + path) else { throw NeteaseError.badResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
@@ -1246,7 +1246,7 @@ final class NeteaseAPI: ObservableObject {
         return json
     }
 
-    // MARK: - weapi transport（保留给验证码登录）
+    // MARK: - weapi transport（保留給驗證碼登入）
     private func percentEncode(_ s: String) -> String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
@@ -1317,12 +1317,12 @@ enum NeteaseError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badResponse: return "响应解析失败"
+        case .badResponse: return "響應解析失敗"
         case .apiError(let code, let msg):
-            if let msg, !msg.isEmpty { return "网易云错误 \(code): \(msg)" }
-            return "网易云错误 \(code)"
-        case .noResult: return "没有找到结果"
-        case .notLoggedIn: return "请先登录网易云账号"
+            if let msg, !msg.isEmpty { return "網易雲錯誤 \(code): \(msg)" }
+            return "網易雲錯誤 \(code)"
+        case .noResult: return "沒有找到結果"
+        case .notLoggedIn: return "請先登入網易雲帳號"
         }
     }
 }

@@ -1,8 +1,8 @@
 import Foundation
 import Combine
 
-/// Bilibili 账号状态（Cookie 持久化到 UserDefaults）。
-/// 对齐原版：扫码登录 generate/poll（passport-login/web/qrcode）、手动粘贴 Cookie、退出登录。
+/// Bilibili 帳號狀態（Cookie 持久化到 UserDefaults）。
+/// 對齊原版：掃描登入 generate/poll（passport-login/web/qrcode）、手動貼上 Cookie、退出登入。
 @MainActor
 final class BilibiliAuth: ObservableObject {
     @Published private(set) var isLoggedIn = false
@@ -14,7 +14,7 @@ final class BilibiliAuth: ObservableObject {
     private let storeKey = "bili_auth_cookies"
     private let session: URLSession
     private var cookies: [String: String] = [:]
-    /// 设备指纹请求去重：多个并发请求同时缺 buvid3 时只发一次 spi
+    /// 裝置指紋請求去重：多個併發請求同時缺 buvid3 時只發一次 spi
     private var fingerprintTask: Task<Void, Never>?
 
     init() {
@@ -55,10 +55,10 @@ final class BilibiliAuth: ObservableObject {
         persist()
     }
 
-    /// 导入粘贴的 Cookie（JSON 或 `k=v; k2=v2` 形式）。成功返回 nil，失败返回错误文案。
+    /// 匯入貼上的 Cookie（JSON 或 `k=v; k2=v2` 形式）。成功返回 nil，失敗返回錯誤文案。
     func importRaw(_ raw: String) -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return "请粘贴 Cookie" }
+        guard !text.isEmpty else { return "請貼上 Cookie" }
         var parsed: [String: String] = [:]
         if text.hasPrefix("{"), let data = text.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -82,11 +82,11 @@ final class BilibiliAuth: ObservableObject {
             }
         }
         if parsed.isEmpty, text.count > 10, !text.contains("="), !text.contains("{") {
-            // 只粘贴了 SESSDATA 的值
+            // 只貼上了 SESSDATA 的值
             parsed["SESSDATA"] = text
         }
         guard !(parsed["SESSDATA"] ?? "").isEmpty else {
-            return "缺少 SESSDATA，无法登录 B站"
+            return "缺少 SESSDATA，無法登入 B站"
         }
         mergeCookies(parsed)
         isLoggedIn = hasSession
@@ -103,19 +103,19 @@ final class BilibiliAuth: ObservableObject {
         faceUrl = nil
     }
 
-    /// 扫码登录成功后写入 Cookie 并验证。
+    /// 掃描登入成功後寫入 Cookie 並驗證。
     func applyLoginCookies(_ new: [String: String]) async -> String? {
         guard !(new["SESSDATA"] ?? "").isEmpty else {
-            return "登录响应里没有拿到 SESSDATA"
+            return "登入響應裡沒有拿到 SESSDATA"
         }
         mergeCookies(new)
         await ensureFingerprintCookies()
         await refreshProfile()
-        return isLoggedIn ? nil : "Cookie 校验失败，请重新扫码或检查 Cookie"
+        return isLoggedIn ? nil : "Cookie 校驗失敗，請重新掃描或檢查 Cookie"
     }
 
-    /// 匿名设备指纹（buvid3/buvid4），降低 B站风控概率。
-    /// 并发去重：换源时 3 组搜索并发触发时只请求一次 spi。
+    /// 匿名裝置指紋（buvid3/buvid4），降低 B站風控機率。
+    /// 併發去重：換源時 3 組搜尋併發觸發時只請求一次 spi。
     func ensureFingerprintCookies() async {
         if !(cookies["buvid3"] ?? "").isEmpty { return }
         if let running = fingerprintTask {
@@ -146,7 +146,7 @@ final class BilibiliAuth: ObservableObject {
         if !extra.isEmpty { mergeCookies(extra) }
     }
 
-    /// 调用 nav 接口校验 Cookie 并刷新昵称/UID/头像。
+    /// 呼叫 nav 介面校驗 Cookie 並重新整理暱稱/UID/頭像。
     func refreshProfile() async {
         guard hasSession else {
             isLoggedIn = false
@@ -189,7 +189,7 @@ enum BiliQRPollState {
     case failed(String)
 }
 
-/// 对齐原版 BiliQrLoginClient：
+/// 對齊原版 BiliQrLoginClient：
 /// GET https://passport.bilibili.com/x/passport-login/web/qrcode/generate
 /// GET https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=...
 @MainActor
@@ -214,7 +214,7 @@ final class BiliQRLoginClient {
         }
         let code = (json["code"] as? Int) ?? -1
         if code != 0 {
-            throw BiliError.server((json["message"] as? String) ?? "二维码生成失败（\(code)）")
+            throw BiliError.server((json["message"] as? String) ?? "QR Code生成失敗（\(code)）")
         }
         guard let d = json["data"] as? [String: Any],
               let key = d["qrcode_key"] as? String, !key.isEmpty,
@@ -239,7 +239,7 @@ final class BiliQRLoginClient {
         }
         let rootCode = (json["code"] as? Int) ?? -1
         if rootCode != 0 {
-            return .failed((json["message"] as? String) ?? "轮询失败（\(rootCode)）")
+            return .failed((json["message"] as? String) ?? "輪詢失敗（\(rootCode)）")
         }
         let d = json["data"] as? [String: Any] ?? [:]
         let code = (d["code"] as? Int) ?? -1
@@ -259,7 +259,7 @@ final class BiliQRLoginClient {
                     }
                 }
             }
-            // data.url 兜底：https://...crossDomain?DedeUserID=...&SESSDATA=...&bili_jct=...
+            // data.url 備援：https://...crossDomain?DedeUserID=...&SESSDATA=...&bili_jct=...
             if let returnUrl = d["url"] as? String, !returnUrl.isEmpty,
                let comps2 = URLComponents(string: returnUrl), let items = comps2.queryItems {
                 let wanted: Set<String> = ["SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid", "bili_ticket", "buvid3"]
@@ -268,11 +268,11 @@ final class BiliQRLoginClient {
                 }
             }
             if (cookies["SESSDATA"] ?? "").isEmpty {
-                return .failed("登录成功但未拿到 SESSDATA，请重试或手动粘贴 Cookie")
+                return .failed("登入成功但未拿到 SESSDATA，請重試或手動貼上 Cookie")
             }
             return .success(cookies: cookies)
         default:
-            return .failed((d["message"] as? String) ?? "未知状态（\(code)）")
+            return .failed((d["message"] as? String) ?? "未知狀態（\(code)）")
         }
     }
 
@@ -286,7 +286,7 @@ final class BiliQRLoginClient {
         }
     }
 
-    /// URLSession 可能把多条 Set-Cookie 用 ", " 合并，需要按 ", name=" 切分。
+    /// URLSession 可能把多條 Set-Cookie 用 ", " 合併，需要按 ", name=" 切分。
     private func splitMergedSetCookie(_ header: String) -> [String] {
         var result: [String] = []
         var current = ""

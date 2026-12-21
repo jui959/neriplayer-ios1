@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppCoordinator
+    @EnvironmentObject var theme: ThemeStore
     @State private var cookieInput = ""
     @State private var nickname = UserDefaults.standard.string(forKey: "ltw_nickname") ?? ""
     @State private var eqEnabled = false
@@ -14,37 +15,97 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // MARK: 音源
-                Section("音源") {
-                    Picker("当前音源", selection: Binding(
-                        get: { app.activeSource },
-                        set: { app.activeSource = $0 }
-                    )) {
-                        Text("网易云音乐").tag(SourceRegistry.neteaseId)
-                        Text("哔哩哔哩").tag(SourceRegistry.bilibiliId)
-                        Text("YouTube Music").tag(SourceRegistry.youtubeMusicId)
-                        Text("Spotify").tag(SourceRegistry.spotifyId)
-                        Text("本地音乐").tag(SourceRegistry.localId)
+                // MARK: 主題色
+                Section("主題色") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(ThemeStore.presets) { preset in
+                                Button {
+                                    theme.select(preset)
+                                } label: {
+                                    ZStack {
+                                        Circle()
+                                            .fill(preset.color)
+                                            .frame(width: 40, height: 40)
+                                        if theme.hex == preset.hex {
+                                            Image(systemName: "checkmark")
+                                                .font(.body.weight(.bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay(
+                                        Circle().strokeBorder(
+                                            theme.hex == preset.hex
+                                                ? Color.primary.opacity(0.55)
+                                                : Color.secondary.opacity(0.25),
+                                            lineWidth: theme.hex == preset.hex ? 2.5 : 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("主題色 \(preset.name)")
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
-                    Text("对齐音理音理：已接入网易云、哔哩哔哩、YouTube Music 与本地音乐。网易云为在线主音源（登录 / 每日推荐 / 私人漫游 / 雷达歌单 / 歌单 / 排行榜 / 分类歌单 / 逐字歌词）；B站与 YouTube Music 在「探索」页切换到对应音源即可搜索并播放音频流（均支持网页登录 / 粘贴 Cookie 登录）；本地音乐用「音乐库」导入。")
+                    ColorPicker(
+                        "自訂顏色",
+                        selection: Binding(
+                            get: { theme.color },
+                            set: { theme.setColor($0) }
+                        ),
+                        supportsOpacity: false
+                    )
+                    HStack {
+                        Text("目前顏色")
+                        Spacer()
+                        Circle()
+                            .fill(theme.color)
+                            .frame(width: 18, height: 18)
+                            .overlay(Circle().strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1))
+                        Text("#\(theme.hex)")
+                            .font(.callout.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    if !theme.isDefault {
+                        Button("恢復預設主題色") {
+                            theme.resetToDefault()
+                        }
+                    }
+                    Text("主題色會套用到按鈕、頁籤選中色、播放頁膠囊與歌詞高亮，選擇後立即生效並自動儲存。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: 自动换源
-                Section("多源兜底") {
+                // MARK: 音源
+                Section("音源") {
+                    Picker("當前音源", selection: Binding(
+                        get: { app.activeSource },
+                        set: { app.activeSource = $0 }
+                    )) {
+                        Text("網易雲音樂").tag(SourceRegistry.neteaseId)
+                        Text("嗶哩嗶哩").tag(SourceRegistry.bilibiliId)
+                        Text("YouTube Music").tag(SourceRegistry.youtubeMusicId)
+                        Text("Spotify").tag(SourceRegistry.spotifyId)
+                        Text("本地音樂").tag(SourceRegistry.localId)
+                    }
+                    Text("對齊音理音理：已接入網易雲、嗶哩嗶哩、YouTube Music 與本地音樂。網易雲為線上主音源（登入 / 每日推薦 / 私人漫遊 / 雷達歌單 / 歌單 / 排行榜 / 分類歌單 / 逐字歌詞）；B站與 YouTube Music 在「探索」頁切換到對應音源即可搜尋並播放音訊流（均支援網頁登入 / 貼上 Cookie 登入）；本地音樂用「音樂庫」匯入。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                // MARK: 自動換源
+                Section("多源備援") {
                     Toggle(isOn: Binding(
                         get: { app.autoBiliSourceEnabled },
                         set: { app.autoBiliSourceEnabled = $0 }
                     )) {
-                        Label("网易云无完整音源时自动切换 B 站音源", systemImage: "arrow.triangle.2.circlepath")
+                        Label("網易雲無完整音源時自動切換 B 站音源", systemImage: "arrow.triangle.2.circlepath")
                     }
                     Toggle(isOn: Binding(
                         get: { app.autoLocalSourceEnabled },
                         set: { app.autoLocalSourceEnabled = $0 }
                     )) {
-                        Label("网易云无法播放时优先匹配本地曲库", systemImage: "internaldrive")
+                        Label("網易雲無法播放時優先匹配本地曲庫", systemImage: "internaldrive")
                     }
-                    Text("对齐安卓原版的多源兜底策略：① 先从所选音质逐级降级（最高 → 标准）尝试，仅试听片段也继续降级找完整版；② 仍无完整音源（无版权 / 会员 / 仅试听）时，先匹配本地曲库（时长相差 ≤ 8 秒且歌名/歌手一致），再自动到 B 站按「歌名 歌手 / 歌手 歌名 / 歌名 + 无损」搜索，按标题命中 55 分、歌手命中 25 分、时长接近 30/22/12 分打分（总分 ≥ 70 才采用），并自动选择最匹配的分 P；主候选外最多再缓存 2 个备用流。③ 队列里的歌曲保持网易云身份不变，歌词/封面/一起听身份不受影响，仅音频来自替代源，播放栏显示「B站音源 / 本地音源」标记。④ B站音频流（bilivideo.com / bilivideo.cn / mountaintoys.cn / upos akamai）会按原版注入 Referer + 浏览器 UA（登录后含 Cookie）并声明 MP4 MIME，避免 CDN 403；多个 CDN 候选地址按 upos → bilivideo → mountaintoys 排序依次兜底。⑤ 网络等瞬时失败按 250ms×n 退避最多重试 5 次；播放中断会先用备用流或重新解析地址从未播完的位置续播；彻底无法播放时自动下一首，连续失败 10 次才停止。⑥ 换源提速：首选音质只请求一次（无版权时其余音质并发降级）；3 组 B 站查询并发搜索；候选最多 3 路并发解析并用明文 pagelist 快路径替代 wbi/view；已解析候选与音频流短时缓存复用；启动时预热 wbi mixinKey 与设备指纹。")
+                    Text("對齊安卓原版的多源備援策略：① 先從所選音質逐級降級（最高 → 標準）嘗試，僅試聽片段也繼續降級找完整版；② 仍無完整音源（無版權 / 會員 / 僅試聽）時，先匹配本地曲庫（時長相差 ≤ 8 秒且歌名/歌手一致），再自動到 B 站按「歌名 歌手 / 歌手 歌名 / 歌名 + 無損」搜尋，按標題命中 55 分、歌手命中 25 分、時長接近 30/22/12 分打分（總分 ≥ 70 才採用），並自動選擇最匹配的分 P；主候選外最多再快取 2 個備用流。③ 佇列裡的歌曲保持網易雲身份不變，歌詞/封面/一起聽身份不受影響，僅音訊來自替代源，播放欄顯示「B站音源 / 本地音源」標記。④ B站音訊流（bilivideo.com / bilivideo.cn / mountaintoys.cn / upos akamai）會按原版注入 Referer + 瀏覽器 UA（登入後含 Cookie）並宣告 MP4 MIME，避免 CDN 403；多個 CDN 候選地址按 upos → bilivideo → mountaintoys 排序依次備援。⑤ 網路等瞬時失敗按 250ms×n 退避最多重試 5 次；播放中斷會先用備用流或重新解析地址從未播完的位置續播；徹底無法播放時自動下一首，連續失敗 10 次才停止。⑥ 換源提速：首選音質只請求一次（無版權時其餘音質併發降級）；3 組 B 站查詢併發搜尋；候選最多 3 路併發解析並用明文 pagelist 快路徑替代 wbi/view；已解析候選與音訊流短時快取複用；啟動時預熱 wbi mixinKey 與裝置指紋。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
@@ -60,48 +121,48 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: 网易云账号
-                Section("网易云账号") {
+                // MARK: 網易雲帳號
+                Section("網易雲帳號") {
                     if app.netease.isLoggedIn {
                         HStack {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                             VStack(alignment: .leading) {
-                                Text(app.netease.nickname ?? "已登录").font(.body)
+                                Text(app.netease.nickname ?? "已登入").font(.body)
                                 if let uid = app.netease.uid {
                                     Text("UID \(uid)").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
-                        Button("退出登录", role: .destructive) {
+                        Button("退出登入", role: .destructive) {
                             app.netease.clearCookie()
                             NeteaseWebCookieReader.clearWebLoginData()
-                            app.statusMessage = "已退出网易云"
+                            app.statusMessage = "已退出網易雲"
                         }
                     } else {
                         Button {
                             showLogin = true
                         } label: {
-                            Label("登录网易云（扫码 / 网页登录）", systemImage: "person.circle")
+                            Label("登入網易雲（掃描 / 網頁登入）", systemImage: "person.circle")
                         }
-                        DisclosureGroup("高级：手动粘贴 Cookie") {
-                            SecureField("粘贴完整 Cookie 或 MUSIC_U", text: $cookieInput)
+                        DisclosureGroup("高階：手動貼上 Cookie") {
+                            SecureField("貼上完整 Cookie 或 MUSIC_U", text: $cookieInput)
                                 .autocapitalization(.none)
-                            Button("保存 Cookie") {
+                            Button("儲存 Cookie") {
                                 let input = cookieInput
                                 cookieInput = ""
                                 Task {
                                     let ok = await app.netease.loginWithCookie(input)
-                                    app.statusMessage = ok ? "登录成功：\(app.netease.nickname ?? "网易云账号")" : "登录失败：Cookie 无效或已过期"
+                                    app.statusMessage = ok ? "登入成功：\(app.netease.nickname ?? "網易雲帳號")" : "登入失敗：Cookie 無效或已過期"
                                 }
                             }
-                            Text("在浏览器登录 music.163.com，从开发者工具复制完整 Cookie 或 MUSIC_U。")
+                            Text("在瀏覽器登入 music.163.com，從開發者工具複製完整 Cookie 或 MUSIC_U。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
 
-                // MARK: 哔哩哔哩账号
-                Section("哔哩哔哩账号（B站音源）") {
+                // MARK: 嗶哩嗶哩帳號
+                Section("嗶哩嗶哩帳號（B站音源）") {
                     if app.bilibili.auth.isLoggedIn {
                         Button {
                             showBiliLogin = true
@@ -115,7 +176,7 @@ struct SettingsView: View {
                                 .frame(width: 40, height: 40)
                                 .clipShape(Circle())
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.bilibili.auth.uname ?? "B站账号")
+                                    Text(app.bilibili.auth.uname ?? "B站帳號")
                                         .foregroundStyle(.primary)
                                     if let mid = app.bilibili.auth.mid {
                                         Text("UID \(mid)").font(.caption2).foregroundStyle(.secondary)
@@ -129,15 +190,15 @@ struct SettingsView: View {
                         Button {
                             showBiliLogin = true
                         } label: {
-                            Label("登录哔哩哔哩（扫码 / 粘贴 Cookie）", systemImage: "person.crop.circle.badge.plus")
+                            Label("登入嗶哩嗶哩（掃描 / 貼上 Cookie）", systemImage: "person.crop.circle.badge.plus")
                         }
                     }
-                    Text("B站音源未登录也能搜索并播放大部分视频音频；登录后可获得更高音质与更稳定的解析。")
+                    Text("B站音源未登入也能搜尋並播放大部分影片音訊；登入後可獲得更高音質與更穩定的解析。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: YouTube Music 账号
-                Section("YouTube Music 账号（YouTube 音源）") {
+                // MARK: YouTube Music 帳號
+                Section("YouTube Music 帳號（YouTube 音源）") {
                     if app.youtube.isLoggedIn {
                         Button {
                             showYouTubeLogin = true
@@ -149,8 +210,8 @@ struct SettingsView: View {
                                     .frame(width: 36, height: 36)
                                     .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("已登录 YouTube Music").foregroundStyle(.primary)
-                                    Text("已保存 \(app.youtube.savedCookieCount) 个 Cookie 字段")
+                                    Text("已登入 YouTube Music").foregroundStyle(.primary)
+                                    Text("已儲存 \(app.youtube.savedCookieCount) 個 Cookie 欄位")
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -161,15 +222,15 @@ struct SettingsView: View {
                         Button {
                             showYouTubeLogin = true
                         } label: {
-                            Label("登录 YouTube Music（网页 / 粘贴 Cookie）", systemImage: "play.rectangle")
+                            Label("登入 YouTube Music（網頁 / 貼上 Cookie）", systemImage: "play.rectangle")
                         }
                     }
-                    Text("游客可搜索并尝试播放公开内容；若播放时提示「需要登录 / 人机验证」，请登录 YouTube 账号（导入包含 SAPISID / __Secure-3PSID 的 Cookie）。InnerTube 请求会自动携带 Cookie、SAPISIDHASH 授权头与 visitorData，并依次尝试 iOS / Android VR / Web Remix 等多客户端获取音频流（优先 m4a/AAC）。")
+                    Text("遊客可搜尋並嘗試播放公開內容；若播放時提示「需要登入 / 人機驗證」，請登入 YouTube 帳號（匯入包含 SAPISID / __Secure-3PSID 的 Cookie）。InnerTube 請求會自動攜帶 Cookie、SAPISIDHASH 授權頭與 visitorData，並依次嘗試 iOS / Android VR / Web Remix 等多客戶端獲取音訊流（優先 m4a/AAC）。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: Spotify 账号
-                Section("Spotify 账号") {
+                // MARK: Spotify 帳號
+                Section("Spotify 帳號") {
                     if app.spotify.isConnected {
                         HStack(spacing: 10) {
                             AsyncImage(url: URL(string: app.spotify.profile?.avatarUrl ?? "")) { image in
@@ -181,7 +242,7 @@ struct SettingsView: View {
                             .clipShape(Circle())
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(app.spotify.profile?.displayName ?? "已連結 Spotify")
-                                // Spotify 新版接口不再回傳帳號等級（product），
+                                // Spotify 新版介面不再回傳帳號等級（product），
                                 // 未知時不誤標免費，控制播放以實際回應為準。
                                 Text(app.spotify.profile?.isPremium == true
                                      ? "Premium（可控制 Spotify 播放）"
@@ -197,12 +258,12 @@ struct SettingsView: View {
                                 .font(.caption).foregroundStyle(.green)
                         } else {
                             VStack(alignment: .leading, spacing: 6) {
-                                Label("權限不足，請登出後重新登入授權",
+                                Label("許可權不足，請登出後重新登入授權",
                                       systemImage: "exclamationmark.triangle.fill")
                                     .font(.subheadline.bold()).foregroundStyle(.orange)
                                 Text(app.spotify.grantedScopes.isEmpty
-                                     ? "目前是舊版登入授權，無法確認收藏同步權限；按愛心可能只存本機、進不了 Spotify 已按讚的歌曲。重新授權後即可同步（Client ID 會保留）。"
-                                     : "缺少權限：\(app.spotify.missingModifyScopes.joined(separator: ", "))。按愛心／收藏歌單可能只存本機、同步不到 Spotify。重新授權後即可同步（Client ID 會保留）。")
+                                     ? "目前是舊版登入授權，無法確認收藏同步許可權；按愛心可能只存本機、進不了 Spotify 已按讚的歌曲。重新授權後即可同步（Client ID 會保留）。"
+                                     : "缺少許可權：\(app.spotify.missingModifyScopes.joined(separator: ", "))。按愛心／收藏歌單可能只存本機、同步不到 Spotify。重新授權後即可同步（Client ID 會保留）。")
                                     .font(.caption).foregroundStyle(.secondary)
                                 Button {
                                     spotifyBusy = true
@@ -211,7 +272,7 @@ struct SettingsView: View {
                                             try await app.spotify.reauthorize()
                                             app.statusMessage = app.spotify.hasCompleteModifyScopes
                                                 ? "Spotify 重新授權完成，愛心可同步到已按讚的歌曲"
-                                                : "Spotify 已重新登入，但權限仍不完整，請再試一次重新授權"
+                                                : "Spotify 已重新登入，但許可權仍不完整，請再試一次重新授權"
                                         } catch {
                                             app.statusMessage = "Spotify 重新授權失敗：\(error.localizedDescription)"
                                         }
@@ -281,13 +342,13 @@ struct SettingsView: View {
                             .disabled(spotifyBusy)
                         }
                     }
-                    Text("設定步驟：到 developer.spotify.com/dashboard 建立 App，Redirect URI 填 \(SpotifyAPI.redirectURI)，把 Client ID 貼到上方儲存後登入。Client ID 存本機 UserDefaults，登入 token 存 Keychain。官方限制：完整歌曲不能在本 App 內串流——「在 Spotify 播放」是控制你自己的 Spotify（需 Premium + 先打開 Spotify App）；想在本 App 內聽請用「換源播放」（網易雲/B站找同一首），一起聽房間內也會自動走換源同步給成員。")
+                    Text("設定步驟：到 developer.spotify.com/dashboard 建立 App，Redirect URI 填 \(SpotifyAPI.redirectURI)，把 Client ID 貼到上方儲存後登入。Client ID 存本機 UserDefaults，登入 token 存 Keychain。官方限制：完整歌曲不能在本 App 內串流——「在 Spotify 播放」是控制你自己的 Spotify（需 Premium + 先開啟 Spotify App）；想在本 App 內聽請用「換源播放」（網易雲/B站找同一首），一起聽房間內也會自動走換源同步給成員。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: 音质（最高、不壓縮優先）
-                Section("播放音质") {
-                    Picker("网易云音质", selection: Binding(
+                // MARK: 音質（最高、不壓縮優先）
+                Section("播放音質") {
+                    Picker("網易雲音質", selection: Binding(
                         get: { app.netease.quality },
                         set: { app.netease.quality = $0 }
                     )) {
@@ -299,11 +360,11 @@ struct SettingsView: View {
                         get: { app.bilibili.allowMultichannelAudio },
                         set: { app.bilibili.allowMultichannelAudio = $0 }
                     )) {
-                        Label("允许多声道音轨（B站）", systemImage: "hifispeaker.2.fill")
+                        Label("允許多聲道音軌（B站）", systemImage: "hifispeaker.2.fill")
                     }
                     if let quality = app.activeQualityLabel, !quality.isEmpty {
                         HStack {
-                            Text("当前实际音质").foregroundStyle(.secondary)
+                            Text("當前實際音質").foregroundStyle(.secondary)
                             Spacer()
                             Text(quality).font(.caption).foregroundStyle(.secondary)
                         }
@@ -311,21 +372,21 @@ struct SettingsView: View {
                             Text(reason).font(.caption).foregroundStyle(.orange)
                         }
                     }
-                    Text("预设最高音质、不压缩优先：网易云预设超清母带（无损以上要求 FLAC 编码），会员/地区不足时自动降级到可用最高档并在播放页标示；B站选最高码率立体声音轨（Hi-Res FLAC 立体声可直接选），YouTube 选最高码率原声轨，离线下载同走最高音质链。多声道音轨（Dolby 全景声）下混到立体声可能压掉人声，预设不选，开启上方开关才允许。音质是本机偏好，一起听房内也用本机最高音质解析，不同步给其他成员。")
+                    Text("預設最高音質、不壓縮優先：網易雲預設超清母帶（無損以上要求 FLAC 編碼），會員/地區不足時自動降級到可用最高檔並在播放頁標示；B站選最高位元速率立體聲音軌（Hi-Res FLAC 立體聲可直接選），YouTube 選最高位元速率原聲軌，離線下載同走最高音質鏈。多聲道音軌（Dolby 全景聲）下混到立體聲可能壓掉人聲，預設不選，開啟上方開關才允許。音質是本機偏好，一起聽房內也用本機最高音質解析，不同步給其他成員。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: 一起听身份
-                Section("一起听身份") {
-                    TextField("昵称（1-24 字，中文/字母/数字）", text: $nickname)
+                // MARK: 一起聽身份
+                Section("一起聽身份") {
+                    TextField("暱稱（1-24 字，中文/字母/數字）", text: $nickname)
                         .onChange(of: nickname) { v in
                             UserDefaults.standard.set(v, forKey: "ltw_nickname")
                             try? app.ltw.updateNickname(v)
                         }
-                    Text("昵称仅支持中文/字母/数字，最多 24 位；建房或入房时生效。留空或无效时会自动回退到上一个有效昵称。")
+                    Text("暱稱僅支援中文/字母/數字，最多 24 位；建房或入房時生效。留空或無效時會自動回退到上一個有效暱稱。")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
-                        Text("一起听服务器").foregroundStyle(.secondary)
+                        Text("一起聽伺服器").foregroundStyle(.secondary)
                         Spacer()
                         Text(app.ltw.serverDisplayName)
                             .font(.caption)
@@ -354,7 +415,7 @@ struct SettingsView: View {
 
                 // MARK: 音效
                 Section("音效 / 10 段均衡器") {
-                    Toggle("启用均衡器", isOn: $eqEnabled)
+                    Toggle("啟用均衡器", isOn: $eqEnabled)
                         .onChange(of: eqEnabled) { v in app.engine.setEQEnabled(v) }
                     if eqEnabled {
                         EQView(bands: Binding(
@@ -363,22 +424,22 @@ struct SettingsView: View {
                         ))
                         Button("重置") { app.engine.resetEQ() }
                     }
-                    Text("均衡器参数可调可存；音频处理链接入需后续版本。")
+                    Text("均衡器引數可調可存；音訊處理連結入需後續版本。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                // MARK: 关于
-                Section("关于") {
+                // MARK: 關於
+                Section("關於") {
                     Text("音理 iOS · 0.3.4").foregroundStyle(.secondary)
-                    Text("手势：播放页下滑收起、封面双击播放/暂停；迷你播放栏左右滑切歌、上滑展开；弹窗/登录页左边缘右滑关闭；播放队列等面板支持下滑关闭。")
+                    Text("手勢：播放頁下滑收起、封面雙擊播放/暫停；迷你播放欄左右滑切歌、上滑展開；彈窗/登入頁左邊緣右滑關閉；播放佇列等面板支援下滑關閉。")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("已移除：悬浮窗歌词 / 状态栏歌词、卡拉 OK 人声分离。iOS 无 USB DAC 独占模式（系统限制，见「音訊輸出」說明）；DLNA 投送、Subsonic 自建伺服器、GitHub/WebDAV 同步見上方各區塊。")
+                    Text("已移除：懸浮窗歌詞 / 狀態列歌詞、卡拉 OK 人聲分離。iOS 無 USB DAC 獨佔模式（系統限制，見「音訊輸出」說明）；DLNA 投送、Subsonic 自建伺服器、GitHub/WebDAV 同步見上方各區塊。")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("一起听对接 NeriPlayer-LTW 官方协议，可与安卓端、桌面端互通。")
+                    Text("一起聽對接 NeriPlayer-LTW 官方協議，可與安卓端、桌面端互通。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("设置")
+            .navigationTitle("設定")
             .sheet(isPresented: $showLogin) {
                 LoginView().environmentObject(app)
             }

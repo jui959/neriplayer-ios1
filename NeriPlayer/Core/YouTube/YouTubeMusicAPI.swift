@@ -3,12 +3,12 @@ import Combine
 import CommonCrypto
 
 // MARK: - YouTube Music 音源
-/// 对齐原版 NeriPlayer 的 YouTube Music 支持：
-/// - 搜索：InnerTube `music.youtube.com/youtubei/v1/search`（WEB_REMIX 客户端，游客可用）
-/// - 播放：`youtubei/v1/player` 多客户端轮询（IOS / ANDROID_VR / WEB_REMIX / ANDROID / TVHTML5 / WEB_CREATOR），
-///   解析 `streamingData.adaptiveFormats` 音频流，优先 AVPlayer 原生支持的 audio/mp4（m4a/AAC）
-/// - 登录：WebView 打开 Google/YouTube 登录页读取 Cookie（SAPISID 等），也支持手动粘贴 Cookie；
-///   InnerTube 请求自动附带 Cookie、SAPISIDHASH 授权头与 visitorData。
+/// 對齊原版 NeriPlayer 的 YouTube Music 支援：
+/// - 搜尋：InnerTube `music.youtube.com/youtubei/v1/search`（WEB_REMIX 客戶端，遊客可用）
+/// - 播放：`youtubei/v1/player` 多客戶端輪詢（IOS / ANDROID_VR / WEB_REMIX / ANDROID / TVHTML5 / WEB_CREATOR），
+///   解析 `streamingData.adaptiveFormats` 音訊流，優先 AVPlayer 原生支援的 audio/mp4（m4a/AAC）
+/// - 登入：WebView 開啟 Google/YouTube 登入頁讀取 Cookie（SAPISID 等），也支援手動貼上 Cookie；
+///   InnerTube 請求自動附帶 Cookie、SAPISIDHASH 授權頭與 visitorData。
 @MainActor
 final class YouTubeMusicAPI: ObservableObject {
     static let shared = YouTubeMusicAPI()
@@ -27,7 +27,7 @@ final class YouTubeMusicAPI: ObservableObject {
     static let originMusic = "https://music.youtube.com"
     static let originWeb = "https://www.youtube.com"
 
-    /// 登录 Cookie 判定：至少包含一个 Google 账号会话字段
+    /// 登入 Cookie 判定：至少包含一個 Google 帳號會話欄位
     private static let loginCookieNames: Set<String> = [
         "SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID",
         "SID", "__Secure-1PSID", "__Secure-3PSID", "HSID", "SSID", "APISID"
@@ -78,10 +78,10 @@ final class YouTubeMusicAPI: ObservableObject {
         isLoggedIn = false
     }
 
-    /// 导入粘贴的 Cookie（支持 `k=v; k2=v2`、JSON 或 `Cookie:` 前缀）。成功返回 nil，失败返回错误文案。
+    /// 匯入貼上的 Cookie（支援 `k=v; k2=v2`、JSON 或 `Cookie:` 字首）。成功返回 nil，失敗返回錯誤文案。
     func importRaw(_ raw: String) -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return "请粘贴 YouTube Cookie" }
+        guard !text.isEmpty else { return "請貼上 YouTube Cookie" }
         var parsed: [String: String] = [:]
         if text.hasPrefix("{"), let data = text.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -107,7 +107,7 @@ final class YouTubeMusicAPI: ObservableObject {
         let merged = cookies.merging(parsed) { _, new in new }
         let hasAuth = merged.contains { Self.loginCookieNames.contains($0.key) && !$0.value.isEmpty }
         guard hasAuth else {
-            return "缺少登录 Cookie（需包含 SAPISID / __Secure-3PSID / SID 等字段）"
+            return "缺少登入 Cookie（需包含 SAPISID / __Secure-3PSID / SID 等欄位）"
         }
         mergeCookies(parsed)
         return nil
@@ -121,7 +121,7 @@ final class YouTubeMusicAPI: ObservableObject {
     }
 
     // MARK: - Search
-    /// 搜索 YouTube Music 歌曲（WEB_REMIX，游客可用）。
+    /// 搜尋 YouTube Music 歌曲（WEB_REMIX，遊客可用）。
     func search(keyword: String) async throws -> [YouTubeTrack] {
         let q = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
@@ -145,7 +145,7 @@ final class YouTubeMusicAPI: ObservableObject {
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status >= 200, status < 300 else {
-            throw YouTubeError.server("YouTube 搜索接口 HTTP \(status)")
+            throw YouTubeError.server("YouTube 搜尋介面 HTTP \(status)")
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw YouTubeError.badResponse
@@ -173,8 +173,8 @@ final class YouTubeMusicAPI: ObservableObject {
         let useMusicOrigin: Bool
     }
 
-    /// 按成功率从高到低排列的客户端配置（与原版多客户端回退思路一致；
-    /// ANDROID_VR / VISIONOS 无需 PO Token 也无需登录，优先尝试）
+    /// 按成功率從高到低排列的客戶端配置（與原版多客戶端回退思路一致；
+    /// ANDROID_VR / VISIONOS 無需 PO Token 也無需登入，優先嚐試）
     private static let playerProfiles: [PlayerProfile] = [
         PlayerProfile(clientName: "ANDROID_VR", clientId: "28", clientVersion: "1.65.10",
                       userAgent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
@@ -211,7 +211,7 @@ final class YouTubeMusicAPI: ObservableObject {
                       supportsAuth: true, useMusicOrigin: false)
     ]
 
-    /// 解析视频音频流：多客户端依次尝试，返回 AVPlayer 可播放的音频地址。
+    /// 解析影片音訊流：多客戶端依次嘗試，返回 AVPlayer 可播放的音訊地址。
     func resolveAudio(videoId: String) async throws -> (url: String, mime: String, bitrateKbps: Int) {
         let vid = videoId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !vid.isEmpty else { throw YouTubeError.badURL }
@@ -219,7 +219,7 @@ final class YouTubeMusicAPI: ObservableObject {
         let startedAt = Date()
         for profile in Self.playerProfiles {
             if Task.isCancelled { throw CancellationError() }
-            // 多客户端回退总时长上限，避免网络受限时等待过久
+            // 多客戶端回退總時長上限，避免網路受限時等待過久
             if Date().timeIntervalSince(startedAt) > 16 { break }
             do {
                 let result = try await requestPlayer(videoId: vid, profile: profile)
@@ -227,7 +227,7 @@ final class YouTubeMusicAPI: ObservableObject {
                     return stream
                 }
                 let status = result["playabilityStatus"] as? [String: Any]
-                let reason = (status?["reason"] as? String) ?? (status?["status"] as? String) ?? "未返回音频流"
+                let reason = (status?["reason"] as? String) ?? (status?["status"] as? String) ?? "未返回音訊流"
                 lastReason = reason
             } catch let err as YouTubeError {
                 lastReason = err.localizedDescription
@@ -243,9 +243,9 @@ final class YouTubeMusicAPI: ObservableObject {
         }
         if lastReason.contains("LOGIN_REQUIRED") || lastReason.contains("登录") || lastReason.contains("bot")
             || lastReason.contains("Sign in") || lastReason.contains("机器人") {
-            throw YouTubeError.loginRequired("YouTube 要求登录或人机验证：请先在「探索 → YouTube」登录账号，或切换网络重试")
+            throw YouTubeError.loginRequired("YouTube 要求登入或人機驗證：請先在「探索 → YouTube」登入帳號，或切換網路重試")
         }
-        throw YouTubeError.playbackUnavailable("YouTube 未返回可用音频流：\(lastReason.isEmpty ? "可能需要登录、会员或地区受限" : lastReason)")
+        throw YouTubeError.playbackUnavailable("YouTube 未返回可用音訊流：\(lastReason.isEmpty ? "可能需要登入、會員或地區受限" : lastReason)")
     }
 
     private func requestPlayer(videoId: String, profile: PlayerProfile) async throws -> [String: Any] {
@@ -340,7 +340,7 @@ final class YouTubeMusicAPI: ObservableObject {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// 通过 YouTube oEmbed 解析单个视频的标题 / 作者 / 封面（用于链接解析播放）。
+    /// 透過 YouTube oEmbed 解析單個影片的標題 / 作者 / 封面（用於連結解析播放）。
     func fetchVideoInfo(videoId: String) async throws -> YouTubeTrack {
         let vid = videoId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !vid.isEmpty else { throw YouTubeError.badURL }
@@ -358,7 +358,7 @@ final class YouTubeMusicAPI: ObservableObject {
         request.setValue(Self.webRemixUA, forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { throw YouTubeError.server("视频信息解析失败（HTTP \(status)）") }
+        guard status == 200 else { throw YouTubeError.server("影片資訊解析失敗（HTTP \(status)）") }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let title = json["title"] as? String, !title.isEmpty else {
             throw YouTubeError.badResponse
@@ -445,12 +445,12 @@ final class YouTubeMusicAPI: ObservableObject {
                     .components(separatedBy: "•")
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
-                // 末尾 "4:30" 时长
+                // 末尾 "4:30" 時長
                 if let last = tokens.last, last.contains(":"), let sec = parseDurationToken(last) {
                     durationSec = sec
                     tokens.removeLast()
                 }
-                // 过滤播放量/观看次数类 token
+                // 過濾播放量/觀看次數類 token
                 tokens = tokens.filter { token in
                     let lower = token.lowercased()
                     if lower.contains("播放") || lower.contains("观看") || lower.contains("觀看")
@@ -492,11 +492,11 @@ final class YouTubeMusicAPI: ObservableObject {
         return nil
     }
 
-    /// 从 player 响应中提取可播放音频地址：原聲軌中選最高碼率。
-    /// 优先 audio/mp4（AVPlayer 原生支持，Opus/WebM 在 iOS 播不了），
-    /// mp4 內按碼率降序（Premium 256kbps AAC 有回傳時自動選到）。
+    /// 從 player 響應中提取可播放音訊地址：原聲軌中選最高位元速率。
+    /// 優先 audio/mp4（AVPlayer 原生支援，Opus/WebM 在 iOS 播不了），
+    /// mp4 內按位元速率降序（Premium 256kbps AAC 有回傳時自動選到）。
     /// 多音軌影片（原聲/配音/描述音軌）必須優先選 audioTrack.isDefault 的原聲軌：
-    /// 只按碼率選可能選到非原聲軌，聽起來像只有音樂/旁白、沒有原唱人聲。
+    /// 只按位元速率選可能選到非原聲軌，聽起來像只有音樂/旁白、沒有原唱人聲。
     nonisolated static func extractAudioURL(from json: [String: Any]) -> (url: String, mime: String, bitrateKbps: Int)? {
         guard let streaming = json["streamingData"] as? [String: Any],
               let formats = streaming["adaptiveFormats"] as? [[String: Any]] else { return nil }
@@ -518,7 +518,7 @@ final class YouTubeMusicAPI: ObservableObject {
             }
             guard !urlStr.isEmpty, urlStr.hasPrefix("http") else { continue }
             let bitrate = (format["bitrate"] as? NSNumber)?.intValue ?? 0
-            // 音軌優先級：原聲（isDefault）> 無 audioTrack 欄位（單音軌）> 其他配音軌
+            // 音軌優先順序：原聲（isDefault）> 無 audioTrack 欄位（單音軌）> 其他配音軌
             // > 描述音軌（audio description，只有旁白）
             var trackRank = 1
             if let audioTrack = format["audioTrack"] as? [String: Any] {
@@ -543,7 +543,7 @@ final class YouTubeMusicAPI: ObservableObject {
         return (candidates[0].url, candidates[0].mime, candidates[0].bitrate / 1000)
     }
 
-    /// 从文本/链接中提取 YouTube videoId：watch?v=、youtu.be/、music.youtube.com、shorts、embed 或裸 11 位 ID。
+    /// 從文字/連結中提取 YouTube videoId：watch?v=、youtu.be/、music.youtube.com、shorts、embed 或裸 11 位 ID。
     nonisolated static func extractVideoId(from text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let range = trimmed.range(of: "(?i)(?:v=|youtu\\.be/|shorts/|embed/|live/)([A-Za-z0-9_-]{11})",
@@ -558,7 +558,7 @@ final class YouTubeMusicAPI: ObservableObject {
             }
         }
         if trimmed.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil {
-            // 排除纯数字串（11 位纯数字更可能是网易云歌曲 ID，而不是 YouTube 视频 ID）
+            // 排除純數字串（11 位純數字更可能是網易雲歌曲 ID，而不是 YouTube 影片 ID）
             if trimmed.contains(where: { !$0.isNumber }) { return trimmed }
             return nil
         }
@@ -594,10 +594,10 @@ enum YouTubeError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badURL: return "YouTube 请求地址无效"
-        case .badResponse: return "YouTube 响应解析失败"
-        case .server(let msg): return "YouTube 接口错误：\(msg)"
-        case .noResults: return "没有找到相关 YouTube Music 歌曲"
+        case .badURL: return "YouTube 請求地址無效"
+        case .badResponse: return "YouTube 響應解析失敗"
+        case .server(let msg): return "YouTube 介面錯誤：\(msg)"
+        case .noResults: return "沒有找到相關 YouTube Music 歌曲"
         case .loginRequired(let msg): return msg
         case .playbackUnavailable(let msg): return msg
         }

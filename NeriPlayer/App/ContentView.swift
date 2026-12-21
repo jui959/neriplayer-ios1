@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// 點輸入框以外的地方收鍵盤。全域手勢掛在 window 上，
-/// 不攔截觸摸（cancelsTouchesInView = false），按鈕照常觸發；
+/// 不攔截觸控（cancelsTouchesInView = false），按鈕照常觸發；
 /// 點在輸入框本身時不收，避免鍵盤開不起來。
 private final class KeyboardDismissTap: NSObject, UIGestureRecognizerDelegate {
     static let shared = KeyboardDismissTap()
@@ -48,6 +48,7 @@ private final class KeyboardDismissTap: NSObject, UIGestureRecognizerDelegate {
 
 struct ContentView: View {
     @EnvironmentObject var app: AppCoordinator
+    @EnvironmentObject var theme: ThemeStore
     @State private var selectedTab = 0
     @State private var showPlayer = false
 
@@ -56,7 +57,7 @@ struct ContentView: View {
             MiniPlayerHost(onExpand: { showPlayer = true }) {
                 DiscoverView(onSearch: { selectedTab = 1 })
             }
-            .tabItem { Label("首页", systemImage: "house.fill") }
+            .tabItem { Label("首頁", systemImage: "house.fill") }
             .tag(0)
 
             MiniPlayerHost(onExpand: { showPlayer = true }) {
@@ -68,35 +69,36 @@ struct ContentView: View {
             MiniPlayerHost(onExpand: { showPlayer = true }) {
                 LibraryView()
             }
-            .tabItem { Label("音乐库", systemImage: "music.note.list") }
+            .tabItem { Label("音樂庫", systemImage: "music.note.list") }
             .tag(2)
 
             MiniPlayerHost(onExpand: { showPlayer = true }) {
                 RoomView()
             }
-            .tabItem { Label("一起听", systemImage: "person.2.fill") }
+            .tabItem { Label("一起聽", systemImage: "person.2.fill") }
             .tag(3)
 
             MiniPlayerHost(onExpand: { showPlayer = true }) {
                 SettingsView()
             }
-            .tabItem { Label("设置", systemImage: "gearshape") }
+            .tabItem { Label("設定", systemImage: "gearshape") }
             .tag(4)
         }
+        .tint(theme.color)
         .scrollDismissesKeyboard(.interactively)
         .onAppear { KeyboardDismissTap.shared.install() }
         .fullScreenCover(isPresented: $showPlayer) {
             PlayerView().environmentObject(app)
         }
         .task {
-            // 启动时校验已保存的 cookie 是否仍然有效，避免"假登录"状态。
+            // 啟動時校驗已儲存的 cookie 是否仍然有效，避免"假登入"狀態。
             if app.netease.isLoggedIn {
                 await app.netease.verifyLogin()
             }
             if app.bilibili.auth.isLoggedIn {
                 await app.bilibili.auth.refreshProfile()
             }
-            // 预热 B站设备指纹与 wbi mixinKey，首次自动换源少一次 nav/spi 请求延迟。
+            // 預熱 B站裝置指紋與 wbi mixinKey，首次自動換源少一次 nav/spi 請求延遲。
             await app.bilibili.warmUp()
             if app.spotify.isConnected {
                 try? await app.spotify.refreshProfile()

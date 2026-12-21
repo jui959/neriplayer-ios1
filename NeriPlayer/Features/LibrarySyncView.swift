@@ -29,7 +29,7 @@ struct LibrarySyncSettingsSection: View {
                 TextField("檔案路徑", text: $sync.githubPath)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField(sync.hasGithubToken ? "GitHub token（已存 Keychain，輸入可更換）"
-                                                : "GitHub token（需 Contents 讀寫權限）",
+                                                : "GitHub token（需 Contents 讀寫許可權）",
                             text: $githubTokenInput)
                 if !githubTokenInput.isEmpty {
                     Button("儲存 token 到 Keychain") {
@@ -82,7 +82,7 @@ struct LibrarySyncSettingsSection: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Text("同步內容：本地歌單、我喜歡、收藏歌單與部分設定（音源/音質/自動換源/通話降音量/暱稱/倍速），包成一份 JSON 存到你自己的 \(sync.backend.label)。不含任何帳號密碼、串流連結或本地檔案；token/密碼只存 Keychain。手動上傳/下載、整批覆蓋不自動合併，衝突以你按的按鈕為準。GitHub 建議用私有 repo 並給 token 最小權限（Contents 讀寫）。")
+            Text("同步內容：本地歌單、我喜歡、收藏歌單與部分設定（音源/音質/自動換源/通話降音量/暱稱/倍速），包成一份 JSON 存到你自己的 \(sync.backend.label)。不含任何帳號密碼、串流連結或本地檔案；token/密碼只存 Keychain。手動上傳/下載、整批覆蓋不自動合併，衝突以你按的按鈕為準。GitHub 建議用私有 repo 並給 token 最小許可權（Contents 讀寫）。")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .confirmationDialog("上傳覆蓋遠端同步檔案？",
@@ -90,14 +90,14 @@ struct LibrarySyncSettingsSection: View {
             Button("上傳覆蓋", role: .destructive) { runUpload() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("遠端（\(sync.backend.label)）現有的同步檔案會被這台裝置的歌單與設定取代。")
+            Text("遠端（\(sync.backend.label)）現有的同步檔案會被這臺裝置的歌單與設定取代。")
         }
         .confirmationDialog("下載覆蓋本機歌單與設定？",
                             isPresented: $confirmDownload, titleVisibility: .visible) {
             Button("下載覆蓋", role: .destructive) { runDownload() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("這台裝置的本地歌單、我喜歡、收藏歌單與部分設定會被遠端（\(sync.backend.label)）檔案取代，此操作無法復原。")
+            Text("這臺裝置的本地歌單、我喜歡、收藏歌單與部分設定會被遠端（\(sync.backend.label)）檔案取代，此操作無法復原。")
         }
     }
 

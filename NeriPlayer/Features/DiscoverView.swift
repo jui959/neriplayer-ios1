@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 首页（对齐安卓 NeriPlayer HomeScreen）：问候日期、搜索入口、继续播放、每日推荐、
-/// 私人漫游、雷达歌单、推荐歌单、热门榜单、新歌速递。
+/// 首頁（對齊安卓 NeriPlayer HomeScreen）：問候日期、搜尋入口、繼續播放、每日推薦、
+/// 私人漫遊、雷達歌單、推薦歌單、熱門榜單、新歌速遞。
 struct DiscoverView: View {
     @EnvironmentObject var app: AppCoordinator
     var onSearch: () -> Void = {}
@@ -28,13 +28,13 @@ struct DiscoverView: View {
     @State private var loadError: String?
     @State private var hasLoaded = false
 
-    /// 首次加载雷达前的占位（与安卓原版 NeteaseRadarPlaylistDefinitions 对齐）
+    /// 首次載入雷達前的佔位（與安卓原版 NeteaseRadarPlaylistDefinitions 對齊）
     private static let defaultRadar: [Playlist] = [
-        Playlist(id: 5_320_167_908, name: "时光雷达", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷达", desc: nil),
-        Playlist(id: 5_362_359_247, name: "宝藏雷达", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷达", desc: nil),
-        Playlist(id: 5_300_458_264, name: "新歌雷达", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷达", desc: nil),
-        Playlist(id: 5_327_906_368, name: "乐迷雷达", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷达", desc: nil),
-        Playlist(id: 5_341_776_086, name: "神秘雷达", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷达", desc: nil)
+        Playlist(id: 5_320_167_908, name: "時光雷達", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷達", desc: nil),
+        Playlist(id: 5_362_359_247, name: "寶藏雷達", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷達", desc: nil),
+        Playlist(id: 5_300_458_264, name: "新歌雷達", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷達", desc: nil),
+        Playlist(id: 5_327_906_368, name: "樂迷雷達", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷達", desc: nil),
+        Playlist(id: 5_341_776_086, name: "神秘雷達", coverUrl: nil, playCount: nil, trackCount: nil, creatorName: "私人雷達", desc: nil)
     ]
 
     private var shownRadar: [Playlist] {
@@ -55,7 +55,7 @@ struct DiscoverView: View {
                     if isLoading && playlists.isEmpty && rankings.isEmpty && newSongs.isEmpty {
                         HStack {
                             Spacer()
-                            ProgressView("加载中…")
+                            ProgressView("載入中…")
                             Spacer()
                         }
                         .padding(.top, 48)
@@ -131,7 +131,7 @@ struct DiscoverView: View {
                     .background(Color(.secondarySystemGroupedBackground), in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("刷新首页")
+            .accessibilityLabel("重新整理首頁")
         }
         .padding(.horizontal, 16)
     }
@@ -154,7 +154,7 @@ struct DiscoverView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                Text("搜索歌曲、歌手、歌单、B站")
+                Text("搜尋歌曲、歌手、歌單、B站")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -165,7 +165,7 @@ struct DiscoverView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
-        .accessibilityLabel("搜索")
+        .accessibilityLabel("搜尋")
     }
 
     private func errorBanner(_ err: String) -> some View {
@@ -177,7 +177,7 @@ struct DiscoverView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
             Spacer(minLength: 4)
-            Button("重试") { Task { await loadAll(force: true) } }
+            Button("重試") { Task { await loadAll(force: true) } }
                 .font(.caption.weight(.semibold))
         }
         .padding(10)
@@ -191,10 +191,10 @@ struct DiscoverView: View {
             .padding(.horizontal, 16)
     }
 
-    // MARK: - 继续播放
+    // MARK: - 繼續播放
     private var continueSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("继续播放")
+            sectionHeader("繼續播放")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(Array(app.recentPlays.prefix(4))) { item in
                     Button {
@@ -226,7 +226,7 @@ struct DiscoverView: View {
         }
     }
 
-    // MARK: - 每日推荐
+    // MARK: - 每日推薦
     private var dailyCard: some View {
         let now = Date()
         let month = Calendar.current.component(.month, from: now)
@@ -243,7 +243,7 @@ struct DiscoverView: View {
                 .frame(width: 52, height: 52)
                 .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Text("每日推荐")
+                Text("每日推薦")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
                 Spacer()
@@ -292,25 +292,25 @@ struct DiscoverView: View {
 
     private var dailyStatusText: String {
         if !app.netease.isLoggedIn {
-            return "登录网易云后，每天为你推荐 30 首好歌（点此登录）"
+            return "登入網易雲後，每天為你推薦 30 首好歌（點此登入）"
         }
         if dailyLoading {
-            return "正在为你加载首页推荐…"
+            return "正在為你載入首頁推薦…"
         }
         if let err = dailyError {
-            return "加载失败：\(err)"
+            return "載入失敗：\(err)"
         }
         if dailySongs.isEmpty {
-            return "今天还没有推荐歌曲，点「播放全部」重试"
+            return "今天還沒有推薦歌曲，點「播放全部」重試"
         }
-        return "已为你推荐 \(dailySongs.count) 首歌曲，点击即可连播"
+        return "已為你推薦 \(dailySongs.count) 首歌曲，點選即可連播"
     }
 
-    // MARK: - 私人漫游
+    // MARK: - 私人漫遊
     private var fmSubtitle: String {
-        if fmLoading { return "正在为你挑选歌曲…" }
-        if let err = fmError { return "加载失败：\(err)" }
-        return "选个心情或场景，一直听下去"
+        if fmLoading { return "正在為你挑選歌曲…" }
+        if let err = fmError { return "載入失敗：\(err)" }
+        return "選個心情或場景，一直聽下去"
     }
 
     private var fmCard: some View {
@@ -324,7 +324,7 @@ struct DiscoverView: View {
             .frame(width: 48, height: 48)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("私人漫游")
+                Text("私人漫遊")
                     .font(.headline)
                     .foregroundStyle(.white)
                 Text(fmSubtitle)
@@ -352,7 +352,7 @@ struct DiscoverView: View {
             }
             .buttonStyle(.plain)
             .disabled(fmLoading)
-            .accessibilityLabel("播放私人漫游")
+            .accessibilityLabel("播放私人漫遊")
         }
         .padding(14)
         .background(
@@ -364,10 +364,10 @@ struct DiscoverView: View {
         .padding(.horizontal, 16)
     }
 
-    // MARK: - 雷达歌单
+    // MARK: - 雷達歌單
     private var radarSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("雷达歌单")
+            sectionHeader("雷達歌單")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(shownRadar) { pl in
@@ -380,7 +380,7 @@ struct DiscoverView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
-                                Text(pl.trackCount.map { "\($0) 首歌曲" } ?? "私人雷达")
+                                Text(pl.trackCount.map { "\($0) 首歌曲" } ?? "私人雷達")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -407,7 +407,7 @@ struct DiscoverView: View {
                     .font(.system(size: 34, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Text("雷达")
+                Text("雷達")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
@@ -435,10 +435,10 @@ struct DiscoverView: View {
         }
     }
 
-    // MARK: - 推荐歌单
+    // MARK: - 推薦歌單
     private var playlistSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("推荐歌单")
+            sectionHeader("推薦歌單")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(playlists.prefix(20)) { pl in
@@ -468,10 +468,10 @@ struct DiscoverView: View {
         }
     }
 
-    // MARK: - 热门榜单
+    // MARK: - 熱門榜單
     private var rankingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("热门榜单")
+            sectionHeader("熱門榜單")
             VStack(spacing: 8) {
                 ForEach(rankings.prefix(4)) { rank in
                     Button {
@@ -491,7 +491,7 @@ struct DiscoverView: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 } else {
-                                    Text("查看榜单")
+                                    Text("檢視榜單")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -517,11 +517,11 @@ struct DiscoverView: View {
         }
     }
 
-    // MARK: - 新歌速递
+    // MARK: - 新歌速遞
     private var newSongSection: some View {
         let items = Array(newSongs.prefix(10))
         return VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("新歌速递")
+            sectionHeader("新歌速遞")
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, song in
                     Button {
@@ -594,7 +594,7 @@ struct DiscoverView: View {
                 Spacer()
                 Image(systemName: "play.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(Color.accentColor)
             }
             .padding(12)
             .background(Color(.secondarySystemGroupedBackground),
@@ -715,7 +715,7 @@ struct DiscoverView: View {
     }
 
     private func formatCount(_ n: Int) -> String {
-        if n >= 10_000 { return String(format: "%.1f万", Double(n) / 10_000) }
+        if n >= 10_000 { return String(format: "%.1f萬", Double(n) / 10_000) }
         return "\(n)"
     }
 
@@ -727,7 +727,7 @@ struct DiscoverView: View {
         var errors: [String] = []
 
         do { playlists = try await app.netease.personalizedPlaylists(limit: 30) }
-        catch { errors.append("推荐歌单：\(error.localizedDescription)") }
+        catch { errors.append("推薦歌單：\(error.localizedDescription)") }
         do { rankings = try await app.netease.rankings() }
         catch { errors.append("排行榜：\(error.localizedDescription)") }
         do { newSongs = try await app.netease.newSongs() }
@@ -774,7 +774,7 @@ struct DiscoverView: View {
             await loadDaily()
         }
         guard !dailySongs.isEmpty else {
-            if dailyError == nil { app.statusMessage = "每日推荐暂时为空，请稍后再试" }
+            if dailyError == nil { app.statusMessage = "每日推薦暫時為空，請稍後再試" }
             return
         }
         await app.play(songs: dailySongs, startAt: 0)
@@ -791,7 +791,7 @@ struct DiscoverView: View {
             await app.play(songs: songs, startAt: 0)
         } catch {
             fmError = error.localizedDescription
-            app.statusMessage = "私人漫游失败：\(error.localizedDescription)"
+            app.statusMessage = "私人漫遊失敗：\(error.localizedDescription)"
         }
     }
 }

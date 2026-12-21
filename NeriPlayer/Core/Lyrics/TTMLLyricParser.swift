@@ -94,13 +94,13 @@ private final class TTMLDelegate: NSObject, XMLParserDelegate {
     private var spanStack: [SpanContext] = []
 
     private func localName(_ elementName: String) -> String {
-        // shouldProcessNamespaces=false 時名稱可能帶前綴（tt:p），取冒號後段
+        // shouldProcessNamespaces=false 時名稱可能帶字首（tt:p），取冒號後段
         elementName.split(separator: ":").last.map(String.init) ?? elementName
     }
 
     private func attribute(_ name: String, in attributes: [String: String]) -> String? {
         if let value = attributes[name] { return value }
-        // ttm:role / xml:lang 等帶前綴屬性
+        // ttm:role / xml:lang 等帶字首屬性
         for (key, value) in attributes where key.hasSuffix(":" + name) {
             return value
         }
@@ -157,7 +157,7 @@ private final class TTMLDelegate: NSObject, XMLParserDelegate {
         if spanStack.isEmpty {
             if let last = lineWords.last {
                 // span 之間的文字（英文單字間空格、標點）不能丟：
-                // 空格併到前一字尾，其餘文字以零長度逐字段保留。
+                // 空格併到前一字尾，其餘文字以零長度逐欄位保留。
                 if cleaned.trimmingCharacters(in: .whitespaces).isEmpty {
                     lineWords[lineWords.count - 1] = LyricWord(
                         text: last.text + " ", startMs: last.startMs, endMs: last.endMs)

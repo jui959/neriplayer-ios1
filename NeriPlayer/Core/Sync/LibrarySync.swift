@@ -335,7 +335,7 @@ final class LibrarySyncService: ObservableObject {
         request.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
         let (data, http) = try await perform(request)
         if http.statusCode == 404 {
-            throw LibrarySyncError(message: "GitHub repo 裡還沒有同步檔案，請先在另一台裝置上傳，或檢查 repo / 分支 / 路徑")
+            throw LibrarySyncError(message: "GitHub repo 裡還沒有同步檔案，請先在另一臺裝置上傳，或檢查 repo / 分支 / 路徑")
         }
         try checkGithub(http: http)
         return data
@@ -345,9 +345,9 @@ final class LibrarySyncService: ObservableObject {
         guard !(200..<300).contains(http.statusCode) else { return }
         switch http.statusCode {
         case 401:
-            throw LibrarySyncError(message: "GitHub token 無效或已過期（HTTP 401），請重新產生 token（需 repo Contents 讀寫權限）")
+            throw LibrarySyncError(message: "GitHub token 無效或已過期（HTTP 401），請重新產生 token（需 repo Contents 讀寫許可權）")
         case 403:
-            throw LibrarySyncError(message: "GitHub 拒絕請求（HTTP 403）：token 權限不足或觸發 rate limit")
+            throw LibrarySyncError(message: "GitHub 拒絕請求（HTTP 403）：token 許可權不足或觸發 rate limit")
         case 404:
             throw LibrarySyncError(message: "找不到 GitHub repo 或分支（HTTP 404），請檢查 owner / repo / 分支，且 token 需能存取該 repo")
         case 409, 422:
@@ -409,7 +409,7 @@ final class LibrarySyncService: ObservableObject {
     private func webdavDownload() async throws -> Data {
         let (data, http) = try await perform(try webdavRequest(method: "GET"))
         if http.statusCode == 404 {
-            throw LibrarySyncError(message: "WebDAV 上還沒有同步檔案，請先在另一台裝置上傳，或檢查 URL")
+            throw LibrarySyncError(message: "WebDAV 上還沒有同步檔案，請先在另一臺裝置上傳，或檢查 URL")
         }
         try checkWebdav(http: http)
         return data
@@ -419,7 +419,7 @@ final class LibrarySyncService: ObservableObject {
         guard !(200..<300).contains(http.statusCode) else { return }
         switch http.statusCode {
         case 401, 403:
-            throw LibrarySyncError(message: "WebDAV 帳號或密碼錯誤 / 無權限（HTTP \(http.statusCode)）")
+            throw LibrarySyncError(message: "WebDAV 帳號或密碼錯誤 / 無許可權（HTTP \(http.statusCode)）")
         case 409:
             throw LibrarySyncError(message: "WebDAV 父目錄不存在且無法自動建立（HTTP 409），請先在伺服器建好目錄")
         case 507:

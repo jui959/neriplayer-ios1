@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// 歌手详情页 / 专辑详情页（网易云，对齐原版 NeteaseArtistDetailScreen 与专辑详情）。
-/// 入口：SearchView 歌手 / 专辑搜索结果以 sheet 呈现（与歌单详情一致）；
-/// 歌手页内的专辑、专辑页内的歌手名用 NavigationLink 推入（showsCloseButton = false）。
+/// 歌手詳情頁 / 專輯詳情頁（網易雲，對齊原版 NeteaseArtistDetailScreen 與專輯詳情）。
+/// 入口：SearchView 歌手 / 專輯搜尋結果以 sheet 呈現（與歌單詳情一致）；
+/// 歌手頁內的專輯、專輯頁內的歌手名用 NavigationLink 推入（showsCloseButton = false）。
 
-// MARK: - 歌手详情
+// MARK: - 歌手詳情
 struct ArtistDetailView: View {
     @EnvironmentObject var app: AppCoordinator
     @Environment(\.dismiss) var dismiss
@@ -53,7 +53,7 @@ struct ArtistDetailView: View {
                 Section {
                     HStack {
                         Spacer()
-                        ProgressView("加载歌手信息…")
+                        ProgressView("載入歌手資訊…")
                         Spacer()
                     }
                     .padding(.vertical, 12)
@@ -68,7 +68,7 @@ struct ArtistDetailView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                        Button("重试") { Task { await load() } }
+                        Button("重試") { Task { await load() } }
                             .buttonStyle(.bordered)
                     }
                     .frame(maxWidth: .infinity)
@@ -84,7 +84,7 @@ struct ArtistDetailView: View {
         .toolbar {
             if showsCloseButton {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button("關閉") { dismiss() }
                 }
             }
         }
@@ -118,7 +118,7 @@ struct ArtistDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(descExpanded ? nil : 3)
-                    Button(descExpanded ? "收起" : "展开简介") {
+                    Button(descExpanded ? "收起" : "展開簡介") {
                         withAnimation { descExpanded.toggle() }
                     }
                     .font(.caption.weight(.semibold))
@@ -128,7 +128,7 @@ struct ArtistDetailView: View {
             Button {
                 Task { await app.play(songs: songs, startAt: 0) }
             } label: {
-                Label("播放全部热门", systemImage: "play.fill")
+                Label("播放全部熱門", systemImage: "play.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -139,14 +139,14 @@ struct ArtistDetailView: View {
     private var statsText: String? {
         var parts: [String] = []
         if let musicSize = detail?.musicSize, musicSize > 0 { parts.append("\(musicSize) 首歌曲") }
-        if let albumSize = detail?.albumSize, albumSize > 0 { parts.append("\(albumSize) 张专辑") }
+        if let albumSize = detail?.albumSize, albumSize > 0 { parts.append("\(albumSize) 張專輯") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var songsSection: some View {
-        Section("热门歌曲") {
+        Section("熱門歌曲") {
             if songs.isEmpty {
-                Text("暂无热门歌曲").font(.subheadline).foregroundStyle(.secondary)
+                Text("暫無熱門歌曲").font(.subheadline).foregroundStyle(.secondary)
             } else {
                 ForEach(Array(songs.enumerated()), id: \.offset) { idx, song in
                     DetailSongRow(index: idx, song: song)
@@ -157,7 +157,7 @@ struct ArtistDetailView: View {
                         }
                 }
                 if songsHasMore {
-                    loadMoreButton(title: "加载更多歌曲", isLoading: loadingMoreSongs) {
+                    loadMoreButton(title: "載入更多歌曲", isLoading: loadingMoreSongs) {
                         await loadMoreSongs()
                     }
                 }
@@ -166,9 +166,9 @@ struct ArtistDetailView: View {
     }
 
     private var albumsSection: some View {
-        Section("专辑") {
+        Section("專輯") {
             if albums.isEmpty {
-                Text("暂无专辑").font(.subheadline).foregroundStyle(.secondary)
+                Text("暫無專輯").font(.subheadline).foregroundStyle(.secondary)
             } else {
                 ForEach(albums) { album in
                     NavigationLink {
@@ -197,7 +197,7 @@ struct ArtistDetailView: View {
                     }
                 }
                 if albumsHasMore {
-                    loadMoreButton(title: "加载更多专辑", isLoading: loadingMoreAlbums) {
+                    loadMoreButton(title: "載入更多專輯", isLoading: loadingMoreAlbums) {
                         await loadMoreAlbums()
                     }
                 }
@@ -222,7 +222,7 @@ struct ArtistDetailView: View {
             HStack {
                 Spacer()
                 if isLoading { ProgressView().padding(.trailing, 6) }
-                Text(isLoading ? "加载中…" : title)
+                Text(isLoading ? "載入中…" : title)
                 Spacer()
             }
         }
@@ -230,8 +230,8 @@ struct ArtistDetailView: View {
     }
 
     // MARK: - Loading
-    /// 详情 / 热门歌曲 / 专辑三路并发，单路失败不拖垮整页；
-    /// 三路全失败才显示错误 + 重试。
+    /// 詳情 / 熱門歌曲 / 專輯三路併發，單路失敗不拖垮整頁；
+    /// 三路全失敗才顯示錯誤 + 重試。
     private func load() async {
         isLoading = true
         loadError = nil
@@ -252,7 +252,7 @@ struct ArtistDetailView: View {
             albumsHasMore = loadedAlbums.hasMore
         }
         if loadedDetail == nil && loadedSongs == nil && loadedAlbums == nil {
-            loadError = "歌手信息加载失败，请检查网络后重试"
+            loadError = "歌手資訊載入失敗，請檢查網路後重試"
         }
     }
 
@@ -266,7 +266,7 @@ struct ArtistDetailView: View {
             songs.append(contentsOf: page.songs.filter { !known.contains($0.id) })
             songsHasMore = page.hasMore && !page.songs.isEmpty
         } catch {
-            app.statusMessage = "加载更多歌曲失败：\(error.localizedDescription)"
+            app.statusMessage = "載入更多歌曲失敗：\(error.localizedDescription)"
         }
     }
 
@@ -280,12 +280,12 @@ struct ArtistDetailView: View {
             albums.append(contentsOf: page.albums.filter { !known.contains($0.id) })
             albumsHasMore = page.hasMore && !page.albums.isEmpty
         } catch {
-            app.statusMessage = "加载更多专辑失败：\(error.localizedDescription)"
+            app.statusMessage = "載入更多專輯失敗：\(error.localizedDescription)"
         }
     }
 }
 
-// MARK: - 专辑详情
+// MARK: - 專輯詳情
 struct AlbumDetailView: View {
     @EnvironmentObject var app: AppCoordinator
     @Environment(\.dismiss) var dismiss
@@ -324,7 +324,7 @@ struct AlbumDetailView: View {
                 Section {
                     HStack {
                         Spacer()
-                        ProgressView("加载专辑…")
+                        ProgressView("載入專輯…")
                         Spacer()
                     }
                     .padding(.vertical, 12)
@@ -339,7 +339,7 @@ struct AlbumDetailView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                        Button("重试") { Task { await load() } }
+                        Button("重試") { Task { await load() } }
                             .buttonStyle(.bordered)
                     }
                     .frame(maxWidth: .infinity)
@@ -348,7 +348,7 @@ struct AlbumDetailView: View {
             } else {
                 Section("曲目") {
                     if tracks.isEmpty {
-                        Text("暂无曲目").font(.subheadline).foregroundStyle(.secondary)
+                        Text("暫無曲目").font(.subheadline).foregroundStyle(.secondary)
                     } else {
                         ForEach(Array(tracks.enumerated()), id: \.offset) { idx, song in
                             DetailSongRow(index: idx, song: song)
@@ -367,7 +367,7 @@ struct AlbumDetailView: View {
         .toolbar {
             if showsCloseButton {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button("關閉") { dismiss() }
                 }
             }
         }
@@ -399,7 +399,7 @@ struct AlbumDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(descExpanded ? nil : 3)
-                    Button(descExpanded ? "收起" : "展开简介") {
+                    Button(descExpanded ? "收起" : "展開簡介") {
                         withAnimation { descExpanded.toggle() }
                     }
                     .font(.caption.weight(.semibold))
@@ -417,7 +417,7 @@ struct AlbumDetailView: View {
         }
     }
 
-    /// 歌手名可点进歌手详情（需接口回传 artistId；没有就只显示文字）。
+    /// 歌手名可點進歌手詳情（需介面回傳 artistId；沒有就只顯示文字）。
     @ViewBuilder
     private var artistLine: some View {
         if let artistName, !artistName.isEmpty {
@@ -467,15 +467,15 @@ struct AlbumDetailView: View {
             if let loaded = try await app.netease.albumDetail(id: album.id) {
                 detail = loaded
             } else {
-                loadError = "专辑加载失败，请稍后重试"
+                loadError = "專輯載入失敗，請稍後重試"
             }
         } catch {
-            loadError = "专辑加载失败：\(error.localizedDescription)"
+            loadError = "專輯載入失敗：\(error.localizedDescription)"
         }
     }
 }
 
-// MARK: - 共用小组件
+// MARK: - 共用小元件
 private struct DetailCoverImage: View {
     let urlString: String?
     let placeholder: String

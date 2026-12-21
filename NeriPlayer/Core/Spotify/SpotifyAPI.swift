@@ -28,12 +28,12 @@ struct SpotifyUserProfile: Equatable {
     /// "premium" / "free" / "open"；Web API Player 控制需要 premium。
     /// 2026-02 Spotify 開發模式變更已移除 /me 的 product 欄位，
     /// 因此 nil 代表「等級未知」，不能當成免費帳號擋下播放控制；
-    /// 是否有 Premium 改以 Player 接口的實際回應為準。
+    /// 是否有 Premium 改以 Player 介面的實際回應為準。
     let product: String?
     let avatarUrl: String?
 
     var isPremium: Bool { product == "premium" }
-    /// 只有接口明確回 free/open 才算已知免費；nil（新版接口）不擋。
+    /// 只有介面明確回 free/open 才算已知免費；nil（新版介面）不擋。
     var isKnownFree: Bool { product == "free" || product == "open" }
 }
 
@@ -128,7 +128,7 @@ struct SpotifyError: LocalizedError {
         case .premiumRequired:
             return "用 Web API 控制 Spotify 播放需要 Spotify Premium；免費帳號請用「在 Spotify 開啟」或「換源播放」在本 App 內聽"
         case .noDevice:
-            return "找不到可用的 Spotify 裝置：請先在手機或電腦打開 Spotify App 並隨意播一首歌，再回來點播放；或用「在 Spotify 開啟」/「換源播放」"
+            return "找不到可用的 Spotify 裝置：請先在手機或電腦開啟 Spotify App 並隨意播一首歌，再回來點播放；或用「在 Spotify 開啟」/「換源播放」"
         case .cancelled:
             return "已取消 Spotify 登入"
         case .api(let code, let message):
@@ -195,7 +195,7 @@ final class SpotifyAPI: ObservableObject {
     static let redirectURI = "neriplayer://spotify-callback"
     static let callbackScheme = "neriplayer"
 
-    /// 收藏同步需要的寫入權限；舊授權缺這些 scope 時 API 會回 403。
+    /// 收藏同步需要的寫入許可權；舊授權缺這些 scope 時 API 會回 403。
     static let libraryModifyScope = "user-library-modify"
     static let playlistModifyScopes = ["playlist-modify-public", "playlist-modify-private"]
     static let requiredModifyScopes = [libraryModifyScope] + playlistModifyScopes
@@ -230,7 +230,7 @@ final class SpotifyAPI: ObservableObject {
     /// 舊版本登入的使用者此值為空，視為授權範圍未知/可能不足。
     @Published private(set) var grantedScopes: Set<String> = []
 
-    /// 缺少的收藏同步寫入權限（授權範圍未知時回傳全部三個）。
+    /// 缺少的收藏同步寫入許可權（授權範圍未知時回傳全部三個）。
     var missingModifyScopes: [String] {
         Self.requiredModifyScopes.filter { !grantedScopes.contains($0) }
     }
@@ -474,7 +474,7 @@ final class SpotifyAPI: ObservableObject {
                 throw SpotifyError(kind: .noDevice)
             }
             if status == 403 {
-                // 保留 Spotify 原始 message，讓 UI 能分辨是權限不足、
+                // 保留 Spotify 原始 message，讓 UI 能分辨是許可權不足、
                 // 開發模式限制還是其他原因，不要用模糊提示蓋掉。
                 throw SpotifyError(kind: .api(status, message))
             }
@@ -538,10 +538,10 @@ final class SpotifyAPI: ObservableObject {
     }
 
     func playlistTracks(playlistId: String) async throws -> [SpotifyTrackItem] {
-        // 2026-02 Spotify 開發模式變更：歌單曲目接口由 /playlists/{id}/tracks
-        // 改名為 /playlists/{id}/items，舊路徑會回 403；且多數列表接口 limit
+        // 2026-02 Spotify 開發模式變更：歌單曲目介面由 /playlists/{id}/tracks
+        // 改名為 /playlists/{id}/items，舊路徑會回 403；且多數列表介面 limit
         // 上限降為 50（舊值 100 會回 400 Invalid limit，同搜尋 limit 的坑）。
-        // 先打新接口，失敗再退回舊接口；回傳項目同時相容 track / item 兩種欄位名。
+        // 先打新介面，失敗再退回舊介面；回傳專案同時相容 track / item 兩種欄位名。
         do {
             return try await playlistTracksPage(playlistId: playlistId, endpoint: "items")
         } catch let error as SpotifyError {
@@ -561,8 +561,8 @@ final class SpotifyAPI: ObservableObject {
             ])
             let items = (json["items"] as? [[String: Any]]) ?? []
             for item in items {
-                // 歌單項目可能是 null（已下架）或 episode，parseTrack 會擋掉；
-                // 新接口欄位名可能是 item，舊接口是 track，兩者都試。
+                // 歌單專案可能是 null（已下架）或 episode，parseTrack 會擋掉；
+                // 新介面欄位名可能是 item，舊介面是 track，兩者都試。
                 let trackObj = (item["track"] as? [String: Any]) ?? (item["item"] as? [String: Any])
                 if let trackObj, let parsed = Self.parseTrack(trackObj) {
                     result.append(parsed)
@@ -600,7 +600,7 @@ final class SpotifyAPI: ObservableObject {
     /// 使用者需在設定頁登出後重新登入授權。
     func setSavedTrack(id: String, saved: Bool) async throws {
         // 2026-02 Spotify 開發模式變更：PUT/DELETE /me/tracks 已移除（回 403），
-        // 改用統一 library 接口，uris 以 Spotify URI 格式傳入。
+        // 改用統一 library 介面，uris 以 Spotify URI 格式傳入。
         try await apiRequest(method: saved ? "PUT" : "DELETE",
                              path: "/me/library",
                              query: [URLQueryItem(name: "uris", value: "spotify:track:\(id)")])
@@ -636,7 +636,7 @@ final class SpotifyAPI: ObservableObject {
     /// 在使用者的 Spotify 裝置上播放指定歌曲（完整歌曲由 Spotify App 播，不是本 App 串流）。
     func playOnSpotify(track: SpotifyTrackItem) async throws {
         // product 欄位已被 Spotify 移除（nil = 未知），只擋已知免費帳號；
-        // Premium 使用者直接嘗試控制，權限不足時由接口錯誤提示。
+        // Premium 使用者直接嘗試控制，許可權不足時由介面錯誤提示。
         if let profile, profile.isKnownFree {
             throw SpotifyError(kind: .premiumRequired)
         }

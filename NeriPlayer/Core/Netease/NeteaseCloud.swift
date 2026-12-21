@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - 網易雲雲盤（我的雲盤）
+// MARK: - 網易雲雲端硬碟（我的雲端硬碟）
 //
 // 對照 upstream（Android 版）:
 // - 端點：weapi POST https://music.163.com/weapi/v1/cloud/get
@@ -10,10 +10,10 @@ import Foundation
 //   data[] 每筆優先取 simpleSong（id/name/ar/al/dt），缺失時回退條目本身的
 //   songId/songName/fileName/artist/album/duration/cover；count 為總數，
 //   size/maxSize 為已用/總容量，hasMore 決定是否還有下一頁。
-// 雲盤歌曲以一般網易雲曲目（channelId = netease）播放，走既有 resolve 鏈，
+// 雲端硬碟歌曲以一般網易雲曲目（channelId = netease）播放，走既有 resolve 鏈，
 // 一起聽同步方式與其他網易雲歌曲相同；列表本身是個人資料，不同步房間。
 
-/// 雲盤一頁結果。
+/// 雲端硬碟一頁結果。
 struct NeteaseCloudPage {
     var songs: [NeteaseSong]
     /// 本頁原始條目數（翻頁 offset 推進量，含解析失敗被跳過的條目）。
@@ -52,7 +52,7 @@ enum NeteaseCloudParser {
             hasMore: hasMore)
     }
 
-    /// 雲盤條目 → NeteaseSong；simpleSong 缺失或欄位為 null 時回退條目 metadata。
+    /// 雲端硬碟條目 → NeteaseSong；simpleSong 缺失或欄位為 null 時回退條目 metadata。
     private static func parseSong(_ item: [String: Any]) -> NeteaseSong? {
         let simple = item["simpleSong"] as? [String: Any]
         guard let songId = positiveId(simple?["id"]) ?? positiveId(item["songId"]) else {

@@ -41,7 +41,7 @@ struct DLNACastView: View {
                 Section {
                     Label("一起聽房間內禁用 DLNA 投送", systemImage: "person.2.slash")
                         .foregroundStyle(.orange)
-                    Text("投送只影響本機裝置，會讓你與房間成員聽到的進度/來源不一致；請先離開一起聽房間再投送。")
+                    Text("投送隻影響本機裝置，會讓你與房間成員聽到的進度/來源不一致；請先離開一起聽房間再投送。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -147,7 +147,7 @@ struct DLNACastView: View {
             }
 
             Section {
-                Text("說明：投送是把串流 URL 交給電視/音箱自己抓取播放，本機播放會暫停。網易雲/B站/YouTube 的串流連結常有防盜鏈、時效或綁 IP，裝置可能抓不到而投送失敗（上方會顯示裝置回報的原因）；Subsonic 自建伺服器的串流通常可正常投送。本地檔案無法投送（裝置存取不到手機檔案）。首次搜尋會詢問區網存取權限。")
+                Text("說明：投送是把串流 URL 交給電視/音箱自己抓取播放，本機播放會暫停。網易雲/B站/YouTube 的串流連結常有防盜鏈、時效或綁 IP，裝置可能抓不到而投送失敗（上方會顯示裝置回報的原因）；Subsonic 自建伺服器的串流通常可正常投送。本地檔案無法投送（裝置存取不到手機檔案）。首次搜尋會詢問區網存取許可權。")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -168,7 +168,7 @@ struct DLNACastView: View {
         case SourceRegistry.bilibiliId:
             return "B站串流需要 Referer 驗證，投送裝置無法提供，通常會投送失敗。"
         case SourceRegistry.youtubeMusicId:
-            return "YouTube 串流連結綁定本機 IP，投送裝置通常抓不到。"
+            return "YouTube 串流連結繫結本機 IP，投送裝置通常抓不到。"
         case SourceRegistry.neteaseId:
             return "網易雲串流連結有時效/防盜鏈，投送可能失敗或播到一半中斷。"
         case SourceRegistry.spotifyId:

@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-/// 主畫面小組件：顯示 App Group 快照中的當前歌曲，點按開啟 App。
+/// 主畫面小元件：顯示 App Group 快照中的當前歌曲，點按開啟 App。
 /// 播放控制需 iOS 17 AppIntent，iOS 16 先做唯讀顯示 + 深連結。
 struct NowPlayingEntry: TimelineEntry {
     let date: Date
@@ -20,8 +20,8 @@ struct NowPlayingProvider: TimelineProvider {
 
     func getTimeline(in context: Context,
                      completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
-        // 主 App 在曲目/播放狀態變化時呼叫 reloadAllTimelines 主動刷新；
-        // 這裡的週期刷新只是保底。
+        // 主 App 在曲目/播放狀態變化時呼叫 reloadAllTimelines 主動重新整理；
+        // 這裡的週期重新整理只是保底。
         let entry = NowPlayingEntry(date: Date(), snapshot: NowPlayingSnapshot.load())
         let next = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date()
         completion(Timeline(entries: [entry], policy: .after(next)))

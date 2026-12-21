@@ -2,19 +2,19 @@ import SwiftUI
 import UIKit
 import CoreImage
 
-/// B站账号登录页，对齐原版 BiliQrLoginActivity / BiliAuthViewModel：
-/// - 扫码登录：passport-login/web/qrcode/generate → 轮询 poll（86101 未扫 / 86090 已扫 / 86038 过期 / 0 成功）
-/// - 粘贴 Cookie：支持 JSON、`k=v; k2=v2` 完整 Cookie 头，或仅 SESSDATA
-/// - 登录后调用 nav 校验并显示昵称 / UID / 头像
+/// B站帳號登入頁，對齊原版 BiliQrLoginActivity / BiliAuthViewModel：
+/// - 掃描登入：passport-login/web/qrcode/generate → 輪詢 poll（86101 未掃 / 86090 已掃 / 86038 過期 / 0 成功）
+/// - 貼上 Cookie：支援 JSON、`k=v; k2=v2` 完整 Cookie 頭，或僅 SESSDATA
+/// - 登入後呼叫 nav 校驗並顯示暱稱 / UID / 頭像
 struct BiliLoginView: View {
     @EnvironmentObject var app: AppCoordinator
     @Environment(\.dismiss) private var dismiss
 
     @State private var tab = 0
 
-    // 扫码
+    // 掃描
     @State private var qrImage: UIImage?
-    @State private var statusText = "正在准备二维码…"
+    @State private var statusText = "正在準備QR Code…"
     @State private var qrError: String?
     @State private var qrExpired = false
     @State private var isLoadingQR = false
@@ -34,9 +34,9 @@ struct BiliLoginView: View {
                     if auth.isLoggedIn && auth.hasSession {
                         loggedInCard
                     } else {
-                        Picker("登录方式", selection: $tab) {
-                            Text("扫码登录").tag(0)
-                            Text("粘贴 Cookie").tag(1)
+                        Picker("登入方式", selection: $tab) {
+                            Text("掃描登入").tag(0)
+                            Text("貼上 Cookie").tag(1)
                         }
                         .pickerStyle(.segmented)
 
@@ -50,11 +50,11 @@ struct BiliLoginView: View {
                 .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("哔哩哔哩账号")
+            .navigationTitle("嗶哩嗶哩帳號")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button("關閉") { dismiss() }
                 }
             }
             .onAppear {
@@ -101,7 +101,7 @@ struct BiliLoginView: View {
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(Color.pink.opacity(0.35), lineWidth: 2))
 
-            Text(auth.uname ?? "B站账号")
+            Text(auth.uname ?? "B站帳號")
                 .font(.title3.weight(.semibold))
             if let mid = auth.mid {
                 Text("UID \(mid)")
@@ -110,7 +110,7 @@ struct BiliLoginView: View {
             }
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
-                Text("已登录，B站音源请求会携带账号 Cookie")
+                Text("已登入，B站音源請求會攜帶帳號 Cookie")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -119,27 +119,27 @@ struct BiliLoginView: View {
                 Button {
                     Task { @MainActor in
                         await auth.refreshProfile()
-                        app.statusMessage = auth.isLoggedIn ? "账号信息已刷新" : "Cookie 已失效，请重新登录"
+                        app.statusMessage = auth.isLoggedIn ? "帳號資訊已重新整理" : "Cookie 已失效，請重新登入"
                     }
                 } label: {
-                    Label("刷新信息", systemImage: "arrow.clockwise")
+                    Label("重新整理資訊", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.bordered)
 
                 Button {
                     auth.logout()
-                    app.statusMessage = "已退出 B站账号"
+                    app.statusMessage = "已退出 B站帳號"
                     cookieText = ""
                     qrImage = nil
                     qrExpired = false
                 } label: {
-                    Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
+                    Label("退出登入", systemImage: "rectangle.portrait.and.arrow.right")
                 }
                 .buttonStyle(.bordered)
                 .tint(.red)
             }
 
-            Text("已保存 \(auth.savedCookieCount) 个 Cookie 字段（含 SESSDATA）。退出登录只清除本机保存的 Cookie。")
+            Text("已儲存 \(auth.savedCookieCount) 個 Cookie 欄位（含 SESSDATA）。退出登入只清除本機儲存的 Cookie。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -152,7 +152,7 @@ struct BiliLoginView: View {
 
     private var qrCard: some View {
         VStack(spacing: 14) {
-            Text("使用手机「哔哩哔哩」App 扫一扫")
+            Text("使用手機「嗶哩嗶哩」App 掃一掃")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -177,7 +177,7 @@ struct BiliLoginView: View {
                     Button {
                         startQRLogin()
                     } label: {
-                        Label("刷新二维码", systemImage: "arrow.clockwise")
+                        Label("重新整理QR Code", systemImage: "arrow.clockwise")
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
@@ -207,12 +207,12 @@ struct BiliLoginView: View {
             Button {
                 startQRLogin()
             } label: {
-                Label("刷新二维码", systemImage: "arrow.clockwise")
+                Label("重新整理QR Code", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
             .disabled(isLoadingQR)
 
-            Text("扫码由 B站官方 passport 接口完成，App 不接触账号密码。登录后可获得高音质音频流与更稳定的解析；未登录也可以搜索并播放大部分视频的音频。")
+            Text("掃描由 B站官方 passport 介面完成，App 不接觸帳號密碼。登入後可獲得高音質音訊流與更穩定的解析；未登入也可以搜尋並播放大部分影片的音訊。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,7 +225,7 @@ struct BiliLoginView: View {
         qrError = nil
         qrExpired = false
         isLoadingQR = true
-        statusText = "正在获取二维码…"
+        statusText = "正在獲取QR Code…"
 
         let client = BiliQRLoginClient()
         pollTask = Task { @MainActor in
@@ -234,16 +234,16 @@ struct BiliLoginView: View {
                 guard !Task.isCancelled else { return }
                 qrImage = Self.makeQRImage(from: session.url)
                 isLoadingQR = false
-                statusText = "请用「哔哩哔哩」App 扫码登录"
+                statusText = "請用「嗶哩嗶哩」App 掃描登入"
                 if qrImage == nil {
-                    qrError = "二维码生成失败，请点击刷新重试"
+                    qrError = "QR Code生成失敗，請點選重新整理重試"
                     return
                 }
                 await pollQRLogin(client: client, key: session.key)
             } catch {
                 isLoadingQR = false
                 qrError = error.localizedDescription
-                statusText = "获取二维码失败"
+                statusText = "獲取QR Code失敗"
             }
         }
     }
@@ -261,46 +261,46 @@ struct BiliLoginView: View {
                 networkFailures = 0
                 switch state {
                 case .waitingScan:
-                    statusText = "等待扫码…"
+                    statusText = "等待掃描…"
                 case .scanned:
-                    statusText = "已扫码，请在手机上确认登录"
+                    statusText = "已掃描，請在手機上確認登入"
                 case .expired:
-                    statusText = "二维码已过期，请点击刷新"
+                    statusText = "QR Code已過期，請點選重新整理"
                     qrExpired = true
                     return
                 case .success(let cookies):
-                    statusText = "登录成功，正在校验账号…"
+                    statusText = "登入成功，正在校驗帳號…"
                     let err = await auth.applyLoginCookies(cookies)
                     if let err {
                         qrError = err
-                        statusText = "登录校验失败"
+                        statusText = "登入校驗失敗"
                     } else {
                         qrExpired = false
-                        app.statusMessage = "B站登录成功：\(auth.uname ?? "B站账号")"
+                        app.statusMessage = "B站登入成功：\(auth.uname ?? "B站帳號")"
                         try? await Task.sleep(nanoseconds: 500_000_000)
                         dismiss()
                     }
                     return
                 case .failed(let message):
                     qrError = message
-                    statusText = "登录失败"
+                    statusText = "登入失敗"
                     qrExpired = true
                     return
                 }
             } catch {
                 networkFailures += 1
                 if networkFailures >= 4 {
-                    qrError = "网络异常：\(error.localizedDescription)"
-                    statusText = "轮询失败，请刷新二维码"
+                    qrError = "網路異常：\(error.localizedDescription)"
+                    statusText = "輪詢失敗，請重新整理QR Code"
                     qrExpired = true
                     return
                 }
-                statusText = "网络波动，正在重试…"
+                statusText = "網路波動，正在重試…"
             }
         }
 
         if !Task.isCancelled, !qrExpired, qrError == nil, !auth.isLoggedIn {
-            statusText = "二维码已超时，请点击刷新"
+            statusText = "QR Code已超時，請點選重新整理"
             qrExpired = true
         }
     }
@@ -321,7 +321,7 @@ struct BiliLoginView: View {
 
     private var cookieCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("在浏览器登录 bilibili.com，从开发者工具复制任意请求的 Cookie 请求头（需包含 SESSDATA），或直接粘贴 SESSDATA 的值。也支持粘贴 JSON。")
+            Text("在瀏覽器登入 bilibili.com，從開發者工具複製任意請求的 Cookie 請求頭（需包含 SESSDATA），或直接貼上 SESSDATA 的值。也支援貼上 JSON。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -354,7 +354,7 @@ struct BiliLoginView: View {
             } label: {
                 HStack(spacing: 8) {
                     if cookieBusy { ProgressView().controlSize(.small).tint(.white) }
-                    Text(cookieBusy ? "正在校验 Cookie…" : "导入并登录")
+                    Text(cookieBusy ? "正在校驗 Cookie…" : "匯入並登入")
                         .font(.subheadline.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -371,7 +371,7 @@ struct BiliLoginView: View {
                         cookieError = nil
                     }
                 } label: {
-                    Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+                    Label("從剪貼簿貼上", systemImage: "doc.on.clipboard")
                 }
                 .buttonStyle(.bordered)
 
@@ -403,11 +403,11 @@ struct BiliLoginView: View {
             await auth.refreshProfile()
             if auth.isLoggedIn {
                 cookieText = ""
-                app.statusMessage = "B站登录成功：\(auth.uname ?? "B站账号")"
+                app.statusMessage = "B站登入成功：\(auth.uname ?? "B站帳號")"
                 dismiss()
             } else {
                 auth.logout()
-                cookieError = "Cookie 校验失败：SESSDATA 可能已过期，或缺少 bili_jct 等字段"
+                cookieError = "Cookie 校驗失敗：SESSDATA 可能已過期，或缺少 bili_jct 等欄位"
             }
         }
     }

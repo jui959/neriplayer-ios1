@@ -11,14 +11,14 @@ struct PlaylistDetailView: View {
         NavigationStack {
             Group {
                 if isLoading {
-                    ProgressView("加载歌单…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView("載入歌單…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let d = detail {
                     detailContent(d)
                 } else {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle").font(.largeTitle)
-                        Text("歌单加载失败").foregroundStyle(.secondary)
-                        Button("重试") { Task { await load() } }
+                        Text("歌單載入失敗").foregroundStyle(.secondary)
+                        Button("重試") { Task { await load() } }
                     }
                 }
             }
@@ -26,7 +26,7 @@ struct PlaylistDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") { dismiss() }
+                    Button("關閉") { dismiss() }
                 }
             }
             .task { await load() }
@@ -88,7 +88,7 @@ struct PlaylistDetailView: View {
                               systemImage: isFav ? "star.fill" : "star")
                     }
                     .buttonStyle(.bordered)
-                    .foregroundStyle(isFav ? Color.orange : Color.primary)
+                    .foregroundStyle(isFav ? Color.accentColor : Color.primary)
                     .accessibilityLabel(isFav ? "取消收藏歌單" : "收藏歌單")
                 }
             }
@@ -135,7 +135,7 @@ struct PlaylistDetailView: View {
         do {
             detail = try await app.netease.playlistDetail(id: playlist.id)
         } catch {
-            app.statusMessage = "歌单加载失败：\(error.localizedDescription)"
+            app.statusMessage = "歌單載入失敗：\(error.localizedDescription)"
         }
     }
 
@@ -176,7 +176,7 @@ struct RankingDetailView: View {
                                           systemImage: isFav ? "star.fill" : "star")
                                 }
                                 .buttonStyle(.bordered)
-                                .foregroundStyle(isFav ? Color.orange : Color.primary)
+                                .foregroundStyle(isFav ? Color.accentColor : Color.primary)
                             }
                         }
                         Section {
@@ -212,13 +212,13 @@ struct RankingDetailView: View {
                         }
                     }
                 } else {
-                    ProgressView("加载榜单…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView("載入榜單…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .navigationTitle(ranking.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .navigationBarLeading) { Button("關閉") { dismiss() } }
             }
             .task {
                 detail = try? await app.netease.playlistDetail(id: ranking.id)

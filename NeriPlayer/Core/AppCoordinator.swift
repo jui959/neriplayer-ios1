@@ -22,7 +22,7 @@ final class AppCoordinator: ObservableObject {
     @Published var activeSource: String = SourceRegistry.neteaseId {
         didSet { UserDefaults.standard.set(activeSource, forKey: "active_source") }
     }
-    /// 首页「继续播放」：最近播放过的网易云队列（本地持久化，最多 6 条）
+    /// 首頁「繼續播放」：最近播放過的網易雲佇列（本地持久化，最多 6 條）
     @Published var recentPlays: [RecentPlay] = []
     /// 「我喜歡的歌單」（本地收藏，UserDefaults 持久化；愛心按鈕加入/移除）
     @Published var likedTracks: [Track] = []
@@ -44,7 +44,7 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var sleepTimerFading = false
     /// 睡眠定時已在本機暫停、且在房間內抑制遠端喚醒中
     @Published private(set) var sleepLocalPauseActive = false
-    /// 換源播放的原曲映射：顯示曲目 key（channelId:audioId）→ 原曲（Spotify）。
+    /// 換源播放的原曲對映：顯示曲目 key（channelId:audioId）→ 原曲（Spotify）。
     /// 愛心狀態/收藏/同步一律以原曲為準，不因換源變成另一首。
     private var likedOriginByKey: [String: Track] = [:]
     /// 愛心跨來源同步：按愛心時除了原來源帳號，也自動匹配同一首歌
@@ -60,36 +60,36 @@ final class AppCoordinator: ObservableObject {
     /// 愛心同步世代計數：快速連點時只讓最後一次同步更新提示文字，
     /// 避免舊的非同步結果蓋掉新狀態。
     private var likeSyncGeneration = 0
-    /// 网易云无完整音源时自动切换 B 站音源（对齐原版 neteaseAutoSourceSwitchEnabled）
+    /// 網易雲無完整音源時自動切換 B 站音源（對齊原版 neteaseAutoSourceSwitchEnabled）
     @Published var autoBiliSourceEnabled: Bool = true {
         didSet { UserDefaults.standard.set(autoBiliSourceEnabled, forKey: "netease_auto_bili_source") }
     }
-    /// 网易云无法播放时优先匹配本地曲库（对齐原版 neteaseLocalSourceFallbackEnabled）
+    /// 網易雲無法播放時優先匹配本地曲庫（對齊原版 neteaseLocalSourceFallbackEnabled）
     @Published var autoLocalSourceEnabled: Bool = true {
         didSet { UserDefaults.standard.set(autoLocalSourceEnabled, forKey: "netease_auto_local_source") }
     }
-    /// 当前实际播放音频来源标记（自动换源 / 试听片段时非空，用于播放栏徽标与提示）
+    /// 當前實際播放音訊來源標記（自動換源 / 試聽片段時非空，用於播放欄徽標與提示）
     @Published var activeAudioSourceLabel: String?
-    /// 试听片段等提示文案
+    /// 試聽片段等提示文案
     @Published var activeAudioNotice: String?
-    /// 當前實際播放音質（接口/音軌實際回傳，播放頁與迷你播放列顯示，
+    /// 當前實際播放音質（介面/音軌實際回傳，播放頁與迷你播放列顯示，
     /// 讓使用者確認沒被壓縮降級；本機偏好，不同步一起聽房間）。
     @Published var activeQualityLabel: String?
     /// 音質被降級時的原因（無會員/地區限制/未登入等），未降級為 nil。
     @Published var activeQualityDowngradeReason: String?
-    /// 本曲已匹配到的 B 站自动换源候选（key = "channelId:audioId"）
+    /// 本曲已匹配到的 B 站自動換源候選（key = "channelId:audioId"）
     private var activeAutoBiliCandidate: [String: (bvid: String, cid: String, title: String)] = [:]
-    /// B 站自动换源候选缓存（key = "channelId:audioId"）
+    /// B 站自動換源候選快取（key = "channelId:audioId"）
     private var autoBiliCache: [String: (bvid: String, cid: String, title: String)] = [:]
-    /// B 站自动换源已解析音频缓存（key = "channelId:audioId:bvid"，15 分钟有效）
+    /// B 站自動換源已解析音訊快取（key = "channelId:audioId:bvid"，15 分鐘有效）
     private var autoBiliAudioCache: [String: (audio: ResolvedAudio, at: Date)] = [:]
-    /// B 站搜索原始结果短缓存（key = "query|durationFilter"，60 秒有效，用于失败重试/备用候选重解析提速）
+    /// B 站搜尋原始結果短快取（key = "query|durationFilter"，60 秒有效，用於失敗重試/備用候選重解析提速）
     private var biliSearchCache: [String: (items: [BiliVideo], at: Date)] = [:]
-    /// 已解析但未使用的备用音频流（原版 PlaybackUrlCandidate：主候选失败时直接尝试）
+    /// 已解析但未使用的備用音訊流（原版 PlaybackUrlCandidate：主候選失敗時直接嘗試）
     private var backupStreams: [String: [ResolvedAudio]] = [:]
-    /// 连续播放失败计数（原版 consecutivePlayFailures，上限 MAX_CONSECUTIVE_FAILURES = 10）
+    /// 連續播放失敗計數（原版 consecutivePlayFailures，上限 MAX_CONSECUTIVE_FAILURES = 10）
     private var consecutivePlayFailures = 0
-    /// 当前曲目已进行过的运行中失败刷新次数（原版 URL 刷新冷却：每首歌只刷新一次后转入失败推进）
+    /// 當前曲目已進行過的執行中失敗重新整理次數（原版 URL 重新整理冷卻：每首歌只重新整理一次後轉入失敗推進）
     private var refreshAttempts = 0
     // 睡眠定時（純本機行為，不送一起聽同步）
     private var sleepTimerTask: Task<Void, Never>?
@@ -162,7 +162,7 @@ final class AppCoordinator: ObservableObject {
         if UserDefaults.standard.object(forKey: "netease_auto_bili_source") != nil {
             autoBiliSourceEnabled = UserDefaults.standard.bool(forKey: "netease_auto_bili_source")
         } else if UserDefaults.standard.object(forKey: "auto_fallback_source") != nil {
-            // 兼容 0.3.1 旧开关
+            // 相容 0.3.1 舊開關
             autoBiliSourceEnabled = UserDefaults.standard.bool(forKey: "auto_fallback_source")
         }
         if UserDefaults.standard.object(forKey: "netease_auto_local_source") != nil {
@@ -175,7 +175,7 @@ final class AppCoordinator: ObservableObject {
            let cache = try? JSONDecoder().decode([String: String].self, from: data) {
             likeMatchCache = cache
         }
-        // 把子对象的变更转发给 AppCoordinator，保证观察 app 的视图能随一起听/账号状态刷新
+        // 把子物件的變更轉發給 AppCoordinator，保證觀察 app 的檢視能隨一起聽/帳號狀態重新整理
         ltw.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in self?.objectWillChange.send() }
         }.store(in: &cancellables)
@@ -294,7 +294,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     // MARK: - Local playback
-    /// 播放单曲（会切换队列为当前歌曲，除非它已在队列里）
+    /// 播放單曲（會切換佇列為當前歌曲，除非它已在佇列裡）
     func playTrack(_ track: Track) async {
         clearSleepLocalPause()
         // Subsonic 曲目只能在本機播：串流需個人伺服器憑證，成員播不了，
@@ -351,7 +351,7 @@ final class AppCoordinator: ObservableObject {
                 throw DownloadFailure.message("已匹配到本地檔案，不需下載")
             }
             // 下載走同一條最高音質解析鏈（網易雲超清母帶級聯 /
-            // B站立體聲最高碼率 / YouTube 最高碼率原聲軌），
+            // B站立體聲最高位元速率 / YouTube 最高位元速率原聲軌），
             // 不另設下載音質，避免下載到壓縮版。
             return DownloadStreamInfo(url: audio.url,
                                       sourceLabel: audio.sourceLabel,
@@ -362,7 +362,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 内部：解析地址并加载播放（多源解析 / 自动换源 / 失败推进均在此闭环）
+    /// 內部：解析地址並載入播放（多源解析 / 自動換源 / 失敗推進均在此閉環）
     @discardableResult
     private func startLocal(track: Track, startAtMs: Int64, shouldPlay: Bool) async -> Bool {
         refreshAttempts = 0
@@ -385,13 +385,13 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 把解析出的音频流装载到引擎：队列里的歌曲身份保持不变（网易云歌曲自动换源后仍是网易云身份，
-    /// 歌词 / 封面 / 一起听 stableKey 不受影响，仅实际音频来自 B 站或本地曲库）。
+    /// 把解析出的音訊流裝載到引擎：佇列裡的歌曲身份保持不變（網易雲歌曲自動換源後仍是網易雲身份，
+    /// 歌詞 / 封面 / 一起聽 stableKey 不受影響，僅實際音訊來自 B 站或本地曲庫）。
     @discardableResult
     private func applyResolution(track: Track, audio: ResolvedAudio, startAtMs: Int64,
                                  shouldPlay: Bool, preserveBackup: Bool = false) async -> Track {
         var resolvedTrack = track
-        // B 站曲目解析出 cid 后 stableKey 变化：同步回队列
+        // B 站曲目解析出 cid 後 stableKey 變化：同步回佇列
         if track.channelId == SourceRegistry.bilibiliId, let cid = audio.biliCid, !cid.isEmpty {
             resolvedTrack.subAudioId = cid
             resolvedTrack.stableKey = Track.makeStableKey(channelId: track.channelId,
@@ -402,8 +402,8 @@ final class AppCoordinator: ObservableObject {
                 queue[idx].stableKey = resolvedTrack.stableKey
             }
         }
-        // 网易云原曲自动换源成功：一起听房主在开启共享音频链接时把实际播放地址随房间状态下发，
-        // 听众端解析失败时可直接复用（原版 decorateListenTogetherStreamUrl / audio link fallback）。
+        // 網易雲原曲自動換源成功：一起聽房主在開啟共享音訊連結時把實際播放地址隨房間狀態下發，
+        // 聽眾端解析失敗時可直接複用（原版 decorateListenTogetherStreamUrl / audio link fallback）。
         let key = trackKey(track)
         // 離線下載的本機檔案 URL 絕不寫進佇列/共享到房間（其他成員播不了 file://）。
         if track.channelId == SourceRegistry.neteaseId, audio.sourceLabel != nil,
@@ -431,9 +431,9 @@ final class AppCoordinator: ObservableObject {
             // 離線播放只顯示徽標，不跳「無完整音源已換源」提示。
         } else if let label = audio.sourceLabel, !label.isEmpty {
             if let title = audio.autoBiliTitle, !title.isEmpty {
-                statusMessage = "网易云无完整音源，已自动切换到 B 站音源：\(title)"
+                statusMessage = "網易雲無完整音源，已自動切換到 B 站音源：\(title)"
             } else {
-                statusMessage = "网易云无完整音源，已自动切换到\(label)"
+                statusMessage = "網易雲無完整音源，已自動切換到\(label)"
             }
         } else if let notice = audio.notice {
             statusMessage = notice
@@ -534,13 +534,13 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 从播放队列指定位置开始播放（队列面板点击）
+    /// 從播放佇列指定位置開始播放（佇列面板點選）
     func playQueueIndex(_ index: Int) {
         guard index >= 0, index < queue.count, index != currentIndex else { return }
         switchToQueueIndex(index)
     }
 
-    /// 循环模式：0 顺序 → 1 单曲循环 → 2 列表循环
+    /// 迴圈模式：0 順序 → 1 單曲迴圈 → 2 列表迴圈
     func cycleRepeatMode() {
         repeatMode = (repeatMode + 1) % 3
         if ltw.isInRoom {
@@ -557,7 +557,7 @@ final class AppCoordinator: ObservableObject {
 
     // MARK: - 播放倍速
     //
-    // 倍速只影響本機 AVPlayer。一起聽房間內「禁用」倍速（固定 1.0×）：
+    // 倍速隻影響本機 AVPlayer。一起聽房間內「禁用」倍速（固定 1.0×）：
     // 房間以位置同步，倍速不同必然漂移並被同步 seek 拉回，與其提示
     // 可能不同步，不如在房間內明確固定 1.0×。進入房間時有效倍速重置
     // 為 1.0（不覆蓋使用者偏好），離開房間後恢復偏好倍速。
@@ -936,17 +936,17 @@ final class AppCoordinator: ObservableObject {
     // 跨來源同步開啟時（預設），非原來源的已連結帳號也會以歌名+歌手
     // 搜尋匹配同一首歌後同步（播網易雲版按愛心也會進 Spotify 最愛，
     // 反之亦然）；匹配不到不亂加。同步失敗只提示，不影響本地收藏。
-    // 一起聽房間內點愛心只影響自己的收藏，不送任何同步訊息給房間。
+    // 一起聽房間內點愛心隻影響自己的收藏，不送任何同步訊息給房間。
     // 換源播放以原曲（Spotify）為準。
 
     private func favoriteKey(_ track: Track) -> String {
         "\(track.channelId):\(track.audioId)"
     }
 
-    /// 評論區用的網易雲原曲 id：換源播放（網易雲原曲自動切 B 站/本地音源、
+    /// 留言區用的網易雲原曲 id：換源播放（網易雲原曲自動切 B 站/本地音源、
     /// Spotify 換源成網易雲曲目）時曲目身份仍是網易雲，直接用 audioId；
-    /// 顯示曲目與原曲映射任一為網易雲就用它。非網易雲且無映射回 nil，
-    /// 評論區顯示不支援提示（不以搜尋猜測匹配，避免評論串到別首歌）。
+    /// 顯示曲目與原曲對映任一為網易雲就用它。非網易雲且無對映回 nil，
+    /// 留言區顯示不支援提示（不以搜尋猜測匹配，避免留言串到別首歌）。
     var currentNeteaseSongIdForComments: String? {
         guard let track = currentTrack else { return nil }
         for candidate in [originTrack(for: track), track]
@@ -1016,7 +1016,7 @@ final class AppCoordinator: ObservableObject {
     private func spotifySyncFailureMessage(action: String, error: Error) -> String {
         if let spotifyError = error as? SpotifyError, spotifyError.isForbidden {
             let detail = spotifyError.apiMessage ?? "Forbidden"
-            return "本地收藏已更新，但\(action)失敗（HTTP 403：\(detail)）。權限不足，請到設定頁重新授權 Spotify"
+            return "本地收藏已更新，但\(action)失敗（HTTP 403：\(detail)）。許可權不足，請到設定頁重新授權 Spotify"
         }
         return "本地收藏已更新，但\(action)失敗：\(error.localizedDescription)"
     }
@@ -1091,7 +1091,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 把本地「我喜歡」全部重新同步到 Spotify「已按讚的歌曲」。
-    /// 解決舊版按過愛心、當時因權限不足/匹配不到只存本機的歌：
+    /// 解決舊版按過愛心、當時因許可權不足/匹配不到只存本機的歌：
     /// 那些歌愛心已是紅色，再按一次反而是取消收藏，永遠補不進
     /// Spotify；這個入口不切換收藏狀態，只補同步，結果逐首彙總提示。
     func resyncLikedToSpotify() {
@@ -1171,7 +1171,7 @@ final class AppCoordinator: ObservableObject {
         } catch {
             if let spotifyError = error as? SpotifyError, spotifyError.isForbidden {
                 let detail = spotifyError.apiMessage ?? "Forbidden"
-                return .failed(message: "同步到 Spotify 失敗（HTTP 403：\(detail)），權限不足，請到設定頁重新授權 Spotify")
+                return .failed(message: "同步到 Spotify 失敗（HTTP 403：\(detail)），許可權不足，請到設定頁重新授權 Spotify")
             }
             return .failed(message: "同步到 Spotify 失敗：\(error.localizedDescription)")
         }
@@ -1185,7 +1185,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 記錄成功匹配，並順手寫入反向映射：之後播另一來源版本按愛心
+    /// 記錄成功匹配，並順手寫入反向對映：之後播另一來源版本按愛心
     /// 也能直接命中快取，不必重搜。
     private func recordLikeMatch(origin: Track, targetChannelId: String, targetId: String) {
         likeMatchCache["\(favoriteKey(origin))->\(targetChannelId)"] = targetId
@@ -1211,9 +1211,9 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 非 Spotify 歌曲 → Spotify track id。先查快取，再以多組關鍵字
-    /// 搜尋（歌名+歌手、去後綴歌名+歌手、只歌名、簡繁變體，
+    /// 搜尋（歌名+歌手、去字尾歌名+歌手、只歌名、簡繁變體，
     /// search limit 上限 10），彙整去重後統一評分：歌名全等 60 /
-    /// 去後綴全等 55 / 包含 45、歌手命中 30、時長差 ≤2 秒 20 /
+    /// 去字尾全等 55 / 包含 45、歌手命中 30、時長差 ≤2 秒 20 /
     /// ≤5 秒 15 / ≤8 秒 10 / ≤15 秒 5、差太多扣分，門檻 60；
     /// 防誤加：歌名分須 ≥45，且歌手命中、時長差 ≤5 秒、或歌名
     /// 幾乎全等且時長差 ≤10 秒，三者至少其一（歌手英文名/簡繁
@@ -1273,8 +1273,8 @@ final class AppCoordinator: ObservableObject {
                           artistHit: artistHit, durationDiffSec: duration.diffSec)
     }
 
-    /// 多組搜尋關鍵字：原歌名+歌手、去後綴歌名+歌手、去後綴歌名、
-    /// 原歌名，再加簡體/繁體變體（網易雲多簡體、Spotify 台灣曲庫
+    /// 多組搜尋關鍵字：原歌名+歌手、去字尾歌名+歌手、去字尾歌名、
+    /// 原歌名，再加簡體/繁體變體（網易雲多簡體、Spotify 臺灣曲庫
     /// 多繁體，歌手/歌名用字不同時靠變體提高召回）。去重、上限 6 組。
     private static func matchQueries(name: String, artist: String) -> [String] {
         let firstArtist = firstArtistName(artist)
@@ -1311,7 +1311,7 @@ final class AppCoordinator: ObservableObject {
         return mutable as String
     }
 
-    /// 去掉歌名後綴：括號內容（Live/Remix/feat. 等）、feat. 之後、
+    /// 去掉歌名字尾：括號內容（Live/Remix/feat. 等）、feat. 之後、
     /// 「 - Live/Version/Remaster」等版本尾段，留下核心歌名供搜尋與比對。
     private static func coreTitleForMatch(_ title: String) -> String {
         var result = title.trimmingCharacters(in: .whitespaces)
@@ -1343,7 +1343,7 @@ final class AppCoordinator: ObservableObject {
         return result.isEmpty ? title : result
     }
 
-    /// 歌名相似度分：全等 60、去後綴全等 55、核心互含 45、全文互含 40。
+    /// 歌名相似度分：全等 60、去字尾全等 55、核心互含 45、全文互含 40。
     /// 正規化含簡繁/全半形/去重音，簡體歌名能對上繁體曲庫。
     private static func titleMatchScore(candidate: String, target: String) -> Int {
         let candidateFull = normalizeForMatch(candidate)
@@ -1580,7 +1580,7 @@ final class AppCoordinator: ObservableObject {
     // MARK: - 本地自建歌單（我的歌單）
     //
     // UserDefaults JSON 持久化（key: local_playlists），做法同 likedTracks。
-    // 曲目以 Track 保存且不存串流 URL，播放時重新解析；Spotify 曲目
+    // 曲目以 Track 儲存且不存串流 URL，播放時重新解析；Spotify 曲目
     // 播放時逐首換源（同我喜歡），一起聽房間內同步換源後佇列。
     // 換源播放中的曲目加入歌單時以原曲（Spotify）為準，同愛心收藏。
     // 歌單增刪改名屬個人行為，不送一起聽同步訊息。
@@ -1731,16 +1731,16 @@ final class AppCoordinator: ObservableObject {
     }
 
     // MARK: - Room hosting / joining
-    /// 创建房间；成功返回 nil，失败返回错误文案
+    /// 建立房間；成功返回 nil，失敗返回錯誤文案
     func createRoom(server: String?) async -> String? {
         guard let track = currentTrack, !queue.isEmpty else {
-            return "请先在「发现」或「搜索」播放一首歌，再创建一起听房间"
+            return "請先在「發現」或「搜尋」播放一首歌，再建立一起聽房間"
         }
         if track.channelId == SourceRegistry.spotifyId {
-            return "Spotify 歌曲請先用「換源播放」在本 App 內播放，再創建一起聽房間（成員才能一起聽）"
+            return "Spotify 歌曲請先用「換源播放」在本 App 內播放，再建立一起聽房間（成員才能一起聽）"
         }
         if track.channelId == SourceRegistry.subsonicId {
-            return "Subsonic 自建伺服器歌曲只能在本機播放，無法用它創建一起聽房間（成員沒有你的伺服器憑證）"
+            return "Subsonic 自建伺服器歌曲只能在本機播放，無法用它建立一起聽房間（成員沒有你的伺服器憑證）"
         }
         let snapshot = InitialSnapshot(
             queue: queue,
@@ -1761,16 +1761,16 @@ final class AppCoordinator: ObservableObject {
                 applyRoomState(state)
             }
             UIPasteboard.general.string = link
-            statusMessage = "房间已创建：\(ltw.roomId ?? "")"
+            statusMessage = "房間已建立：\(ltw.roomId ?? "")"
             return nil
         } catch {
             let msg = error.localizedDescription
-            statusMessage = "创建失败：\(msg)"
+            statusMessage = "建立失敗：\(msg)"
             return msg
         }
     }
 
-    /// 加入房间；成功返回 nil，失败返回错误文案
+    /// 加入房間；成功返回 nil，失敗返回錯誤文案
     func joinRoom(server: String?, invite: String) async -> String? {
         do {
             try await ltw.joinRoom(server: server, invite: invite)
@@ -1780,11 +1780,11 @@ final class AppCoordinator: ObservableObject {
                 applyRemoteState(state, expectedPositionMs: nil,
                                  receivedAtMs: LTWClient.nowMs(), causedByMe: false)
             }
-            statusMessage = "已加入房间 \(ltw.roomId ?? "")"
+            statusMessage = "已加入房間 \(ltw.roomId ?? "")"
             return nil
         } catch {
             let msg = error.localizedDescription
-            statusMessage = "加入失败：\(msg)"
+            statusMessage = "加入失敗：\(msg)"
             return msg
         }
     }
@@ -1796,7 +1796,7 @@ final class AppCoordinator: ObservableObject {
         Task { await ltw.leave() }
         isController = false
         restorePlaybackRatePreference()
-        statusMessage = "已离开房间"
+        statusMessage = "已離開房間"
     }
 
     // MARK: - LTW event handling
@@ -1818,10 +1818,10 @@ final class AppCoordinator: ObservableObject {
             }
 
         case .roomSuspended:
-            statusMessage = "房主暂时离线，房间已挂起"
+            statusMessage = "房主暫時離線，房間已掛起"
 
         case .roomResumed:
-            statusMessage = "房主已恢复，继续播放"
+            statusMessage = "房主已恢復，繼續播放"
 
         case .roomClosed(let reason):
             isController = false
@@ -1831,30 +1831,30 @@ final class AppCoordinator: ObservableObject {
             restorePlaybackRatePreference()
             refreshNowPlaying()
             if let reason, !reason.isEmpty {
-                statusMessage = "房间已关闭：\(reason)"
+                statusMessage = "房間已關閉：\(reason)"
             } else {
-                statusMessage = "房间已关闭"
+                statusMessage = "房間已關閉"
             }
             Task { await ltw.leave() }
 
         case .controlResult(let ok, let message, _):
             if !ok {
                 if let message, !message.isEmpty {
-                    statusMessage = "操作被拒绝：\(message)"
+                    statusMessage = "操作被拒絕：\(message)"
                 } else {
-                    statusMessage = "操作被服务器拒绝"
+                    statusMessage = "操作被伺服器拒絕"
                 }
             }
 
         case .error(let msg):
-            statusMessage = "房间错误：\(msg)"
+            statusMessage = "房間錯誤：\(msg)"
 
         case .pong:
             break
         }
     }
 
-    /// 只同步房间元信息（队列/序号/播放模式）
+    /// 只同步房間元資訊（佇列/序號/播放模式）
     private func applyRoomState(_ state: RoomState) {
         if let q = state.queue, !q.isEmpty { queue = q }
         if let idx = state.currentIndex, !queue.isEmpty {
@@ -1866,7 +1866,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 应用远端房间状态到本地播放器
+    /// 應用遠端房間狀態到本地播放器
     private func applyRemoteState(_ state: RoomState, expectedPositionMs: Int64?,
                                   receivedAtMs: Int64, causedByMe: Bool) {
         if causedByMe { return }
@@ -1929,14 +1929,14 @@ final class AppCoordinator: ObservableObject {
     // MARK: - Track ended
     private func handleTrackEnded() {
         guard let finished = currentTrack else { return }
-        // 睡眠定時「播完本首停止」優先於單曲循環與自動切歌：
+        // 睡眠定時「播完本首停止」優先於單曲迴圈與自動切歌：
         // 只停本機，不送 trackFinished、不推進房間。
         if sleepAfterCurrentTrack {
             sleepAfterCurrentTrack = false
             activateSleepLocalPause(endOfTrack: true)
             return
         }
-        // 听众播完不自行切歌，等房主推进（下一次状态同步会切歌）
+        // 聽眾播完不自行切歌，等房主推進（下一次狀態同步會切歌）
         if ltw.isInRoom && !isController {
             isPlaying = false
             engine.pause()
@@ -1978,7 +1978,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    // MARK: - Stream resolution (按音源路由 / 多源兜底，对齐原版 NeteasePlaybackUrls)
+    // MARK: - Stream resolution (按音源路由 / 多源備援，對齊原版 NeteasePlaybackUrls)
     private func trackKey(_ track: Track) -> String {
         "\(track.channelId):\(track.audioId)"
     }
@@ -1990,16 +1990,16 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 解析某首歌的可播放地址：
-    /// - 本地 / B 站曲目直接解析各自平台；
-    /// - 网易云走「音质级联 → 本地匹配 → B 站自动换源 → 试听片段兜底 → 失败分类」，
-    ///   瞬时失败按原版退避（250ms × n，最多 5 次；未确认失败 1 次；明确无版权不重试）。
+    /// - 本地 / B 站曲目直接解析各自平臺；
+    /// - 網易雲走「音質級聯 → 本地匹配 → B 站自動換源 → 試聽片段備援 → 失敗分類」，
+    ///   瞬時失敗按原版退避（250ms × n，最多 5 次；未確認失敗 1 次；明確無版權不重試）。
     private func resolveStream(for track: Track,
                                allowAlternate: Bool = true,
                                failedBiliCandidate: String? = nil,
                                deferAlternates: Bool = false,
                                allowDownloadedFile: Bool = true) async -> StreamResolveResult {
         // 離線下載優先：已下載的歌直接播本機檔案（無網路也能播）。
-        // 播放失敗刷新 / 下載解析時傳 allowDownloadedFile: false 改走線上音源，
+        // 播放失敗重新整理 / 下載解析時傳 allowDownloadedFile: false 改走線上音源，
         // 避免損壞的下載檔反覆重試同一檔案。
         if allowDownloadedFile, track.channelId != SourceRegistry.localId,
            let fileURL = DownloadManager.shared.localFileURL(for: track) {
@@ -2012,7 +2012,7 @@ final class AppCoordinator: ObservableObject {
         if track.channelId == SourceRegistry.localId {
             guard let uri = track.mediaUri, !uri.isEmpty else {
                 return .failure(StreamResolveFailure(kind: .definitive,
-                                                     message: "本地文件不可用（请重新从「文件」导入）"))
+                                                     message: "本地檔案不可用（請重新從「檔案」匯入）"))
             }
             return .success(ResolvedAudio(url: uri, qualityLabel: "本地檔案 · 原始音質"))
         }
@@ -2021,7 +2021,7 @@ final class AppCoordinator: ObservableObject {
             do {
                 let resolved = try await bilibili.resolveStreams(bvid: track.audioId, cid: track.subAudioId)
                 guard let url = resolved.urls.first, !url.isEmpty else {
-                    return .failure(StreamResolveFailure(kind: .unconfirmed, message: "B站未返回可播放的音频流"))
+                    return .failure(StreamResolveFailure(kind: .unconfirmed, message: "B站未返回可播放的音訊流"))
                 }
                 var audio = ResolvedAudio(url: url, qualityLabel: resolved.qualityLabel,
                                           biliCid: resolved.cid)
@@ -2032,7 +2032,7 @@ final class AppCoordinator: ObservableObject {
                 return .success(audio)
             } catch {
                 return .failure(StreamResolveFailure(kind: .transient,
-                                                     message: "B站解析失败：\(error.localizedDescription)"))
+                                                     message: "B站解析失敗：\(error.localizedDescription)"))
             }
         }
 
@@ -2058,14 +2058,14 @@ final class AppCoordinator: ObservableObject {
                     lastFailure = StreamResolveFailure(kind: .unconfirmed, message: error.localizedDescription)
                 } catch {
                     lastFailure = StreamResolveFailure(kind: .transient,
-                                                       message: "YouTube 解析失败：\(error.localizedDescription)")
+                                                       message: "YouTube 解析失敗：\(error.localizedDescription)")
                 }
                 if attempt == 0 {
                     try? await Task.sleep(nanoseconds: 300_000_000)
                 }
             }
             return .failure(lastFailure ?? StreamResolveFailure(kind: .unconfirmed,
-                                                                message: "YouTube 未返回可播放音频流"))
+                                                                message: "YouTube 未返回可播放音訊流"))
         }
 
         if track.channelId == SourceRegistry.subsonicId {
@@ -2122,7 +2122,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 单次请求某个音质（供首选音质与并发降级复用）。
+    /// 單次請求某個音質（供首選音質與併發降級複用）。
     private func fetchNeteaseLevel(track: Track, level: String) async -> NeteaseSingleOutcome {
         do {
             let attempt = try await netease.fetchPlayback(id: track.audioId, level: level)
@@ -2145,7 +2145,7 @@ final class AppCoordinator: ObservableObject {
                         : "已降級：未登入網易雲"
                 }
                 let audio = ResolvedAudio(url: url,
-                                          notice: stream.isPreview ? "仅可试听片段" : nil,
+                                          notice: stream.isPreview ? "僅可試聽片段" : nil,
                                           qualityLabel: stream.qualityLabel,
                                           qualityDowngradeReason: downgradeReason,
                                           isPreview: stream.isPreview)
@@ -2156,15 +2156,15 @@ final class AppCoordinator: ObservableObject {
         } catch is CancellationError {
             return .cancelled
         } catch {
-            return .transient("网易云解析异常：\(error.localizedDescription)")
+            return .transient("網易雲解析異常：\(error.localizedDescription)")
         }
     }
 
-    /// 单轮网易云解析（提速版）：
-    /// 1) 先只请求用户所选音质——网易云接口通常会自动降级返回当前账号可用的最高音质，
-    ///    不再像原版那样对 8 档音质逐个串行等待（无版权歌曲可省 7 次请求 ≈ 0.4~0.8s）；
-    /// 2) 首选音质明确不可播（无版权 / 无地址）时，其余音质**并发**降级，按优先级取结果；
-    /// 3) 需要登录 / 仅试听片段时立刻停止，转本地曲库 / B 站自动换源寻找完整版。
+    /// 單輪網易雲解析（提速版）：
+    /// 1) 先只請求使用者所選音質——網易雲介面通常會自動降級返回當前帳號可用的最高音質，
+    ///    不再像原版那樣對 8 檔音質逐個序列等待（無版權歌曲可省 7 次請求 ≈ 0.4~0.8s）；
+    /// 2) 首選音質明確不可播（無版權 / 無地址）時，其餘音質**併發**降級，按優先順序取結果；
+    /// 3) 需要登入 / 僅試聽片段時立刻停止，轉本地曲庫 / B 站自動換源尋找完整版。
     private func resolveNeteaseOnce(for track: Track,
                                     allowAlternate: Bool,
                                     failedBiliCandidate: String?,
@@ -2230,7 +2230,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         var searchedAutoBili = false
-        // 版權/地區限制在台灣常見回傳是「空 url」而非明確無版權碼，
+        // 版權/地區限制在臺灣常見回傳是「空 url」而非明確無版權碼，
         // 會被分類為 .noPlayUrl；舊條件只在試聽片段 / .noPermission 時換源，
         // 空 url 直接跳過換源、整首播不了。空 url 與需要登入也一併觸發換源。
         if allowAlternate, previewFallback != nil || lastFailure == .noPermission
@@ -2246,7 +2246,7 @@ final class AppCoordinator: ObservableObject {
         if let preview = previewFallback { return .success(preview) }
         if requiresLogin {
             return .failure(StreamResolveFailure(kind: .requiresLogin,
-                                                 message: "网易云该歌曲需要登录（或会员）后播放，已尝试换源但未找到可替代音源"))
+                                                 message: "網易雲該歌曲需要登入（或會員）後播放，已嘗試換源但未找到可替代音源"))
         }
 
         var kind: StreamResolveFailure.Kind
@@ -2262,17 +2262,17 @@ final class AppCoordinator: ObservableObject {
         let message: String
         if lastFailure == .noPermission {
             message = lastRequiresPurchase
-                ? "网易云需要会员或购买，未找到可替代音源"
-                : "网易云无版权或已下架，未找到可替代音源"
+                ? "網易雲需要會員或購買，未找到可替代音源"
+                : "網易雲無版權或已下架，未找到可替代音源"
         } else if lastFailure == .noPlayUrl {
-            message = "网易云未返回播放地址，未找到可替代音源"
+            message = "網易雲未返回播放地址，未找到可替代音源"
         } else {
-            message = "网易云解析失败（检查登录或网络）"
+            message = "網易雲解析失敗（檢查登入或網路）"
         }
         return .failure(StreamResolveFailure(kind: kind, message: message))
     }
 
-    /// 原版 resolveNeteaseAlternateSource：先本地曲库匹配，再（听众）复用房间共享音频链接，最后 B 站自动换源。
+    /// 原版 resolveNeteaseAlternateSource：先本地曲庫匹配，再（聽眾）複用房間共享音訊連結，最後 B 站自動換源。
     private func resolveAlternateSource(for track: Track,
                                         failedBiliCandidate: String?,
                                         deferAlternates: Bool) async -> ResolvedAudio? {
@@ -2295,11 +2295,11 @@ final class AppCoordinator: ObservableObject {
         return nil
     }
 
-    /// B 站自动换源（原版 NeteaseFallbackResolver + selectNeteaseBiliSources 的并发提速版）：
-    /// - 上次命中的候选优先直接复用（15 分钟内已解析音频流瞬时返回）；
-    /// - 3 组查询（歌名 歌手 / 歌手 歌名 / 歌名，各加「无损」）**并发**搜索，合并去重后按候选得分降序；
-    /// - 候选最多 3 路**并发**解析（明文 pagelist 快路径 → 选分 P → playurl），任一候选成功立即采用并取消其余；
-    /// - 失败候选排除后重搜（播放中断刷新 / 换源失败重试路径）。
+    /// B 站自動換源（原版 NeteaseFallbackResolver + selectNeteaseBiliSources 的併發提速版）：
+    /// - 上次命中的候選優先直接複用（15 分鐘內已解析音訊流瞬時返回）；
+    /// - 3 組查詢（歌名 歌手 / 歌手 歌名 / 歌名，各加「無損」）**併發**搜尋，合併去重後按候選得分降序；
+    /// - 候選最多 3 路**併發**解析（明文 pagelist 快路徑 → 選分 P → playurl），任一候選成功立即採用並取消其餘；
+    /// - 失敗候選排除後重搜（播放中斷重新整理 / 換源失敗重試路徑）。
     private func resolveAutoBiliSource(for track: Track,
                                        failedBiliCandidate: String?,
                                        deferAlternates: Bool) async -> ResolvedAudio? {
@@ -2307,7 +2307,7 @@ final class AppCoordinator: ObservableObject {
         var visited = Set<String>()
         if let failed = failedBiliCandidate, !failed.isEmpty { visited.insert(failed) }
 
-        // 0. 上次命中的候选：优先复用未过期的音频地址缓存
+        // 0. 上次命中的候選：優先複用未過期的音訊地址快取
         if let cached = autoBiliCache[key], !visited.contains(cached.bvid) {
             visited.insert(cached.bvid)
             if let hit = cachedAutoBiliAudio(key: key, bvid: cached.bvid) {
@@ -2320,17 +2320,17 @@ final class AppCoordinator: ObservableObject {
 
         let queries = AutoSourceSwitch.buildQueries(for: track)
         guard !queries.isEmpty else { return nil }
-        statusMessage = "网易云无完整音源，正在自动匹配 B 站音源…"
+        statusMessage = "網易雲無完整音源，正在自動匹配 B 站音源…"
         let durationFilter = AutoSourceSwitch.durationFilter(durationMs: track.durationMs)
 
-        // 1. 多组查询并发搜索
+        // 1. 多組查詢併發搜尋
         var rankedAll: [BiliVideo] = []
         var seenBvid = Set<String>()
         await withTaskGroup(of: (Int, [BiliVideo]).self) { group in
             for (idx, query) in queries.enumerated() {
                 group.addTask { [weak self] in
                     guard let self else { return (idx, []) }
-                    let list = await self.rankedBiliCandidates(query: "\(query) 无损",
+                    let list = await self.rankedBiliCandidates(query: "\(query) 無損",
                                                                track: track,
                                                                durationFilter: durationFilter)
                     return (idx, list)
@@ -2358,7 +2358,7 @@ final class AppCoordinator: ObservableObject {
         guard !pending.isEmpty else { return nil }
         for item in pending { visited.insert(item.bvid) }
 
-        // 2. 并发解析候选（最多 3 路），第一个成功即返回
+        // 2. 併發解析候選（最多 3 路），第一個成功即返回
         var primary: ResolvedAudio?
         await withTaskGroup(of: ResolvedAudio?.self) { group in
             var nextIndex = 0
@@ -2431,9 +2431,9 @@ final class AppCoordinator: ObservableObject {
         return entry.audio
     }
 
-    /// 解析单个 B 站候选：
-    /// 快路径：明文 `/x/player/pagelist`（~0.09s，无需 wbi 签名）替代 `wbi/view`（~0.16s + 签名），
-    /// 标题/UP 主直接复用搜索结果；分 P 评分（≥70）→ 解析音频流 → 写入候选与音频缓存。
+    /// 解析單個 B 站候選：
+    /// 快路徑：明文 `/x/player/pagelist`（~0.09s，無需 wbi 簽名）替代 `wbi/view`（~0.16s + 簽名），
+    /// 標題/UP 主直接複用搜尋結果；分 P 評分（≥70）→ 解析音訊流 → 寫入候選與音訊快取。
     private func resolveBiliCandidate(track: Track, bvid: String,
                                       searchCandidate: BiliVideo? = nil) async -> ResolvedAudio? {
         if Task.isCancelled { return nil }
@@ -2478,7 +2478,7 @@ final class AppCoordinator: ObservableObject {
                                       autoBiliBvid: bvid,
                                       autoBiliCid: match.page.cid,
                                       autoBiliTitle: infoTitle)
-            // 同一音频流的备用 CDN 地址（原版 candidateUrls / fallbackCandidates）
+            // 同一音訊流的備用 CDN 地址（原版 candidateUrls / fallbackCandidates）
             audio.alternates = resolved.urls.dropFirst().map {
                 ResolvedAudio(url: $0,
                               sourceLabel: "B站音源",
@@ -2497,11 +2497,11 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    // MARK: - 播放失败处理
-    /// AVPlayer 加载 / 播放中断（常见于 URL 过期）：对齐原版 PlaybackUrlRefresher。
-    /// 1. 若有备用候选流，直接尝试下一个备用候选；
-    /// 2. 否则重新解析当前曲目地址（若正在播放 B 站自动换源候选，则排除该候选重新匹配；B 站曲目/本地曲目重新解析自身）；
-    /// 3. 刷新成功从原位置续播；失败则按失败策略自动下一首。
+    // MARK: - 播放失敗處理
+    /// AVPlayer 載入 / 播放中斷（常見於 URL 過期）：對齊原版 PlaybackUrlRefresher。
+    /// 1. 若有備用候選流，直接嘗試下一個備用候選；
+    /// 2. 否則重新解析當前曲目地址（若正在播放 B 站自動換源候選，則排除該候選重新匹配；B 站曲目/本地曲目重新解析自身）；
+    /// 3. 重新整理成功從原位置續播；失敗則按失敗策略自動下一首。
     private func handlePlaybackFailed(_ reason: String) {
         guard let track = currentTrack else { return }
         if Task.isCancelled { return }
@@ -2510,7 +2510,7 @@ final class AppCoordinator: ObservableObject {
         startTask?.cancel()
         startTask = Task { [weak self] in
             guard let self else { return }
-            // 1. 备用候选流（原版 fallbackCandidates）
+            // 1. 備用候選流（原版 fallbackCandidates）
             if var backups = self.backupStreams[key], !backups.isEmpty {
                 let next = backups.removeFirst()
                 self.backupStreams[key] = backups
@@ -2524,7 +2524,7 @@ final class AppCoordinator: ObservableObject {
                 }
                 return
             }
-            // 2. 刷新：重新解析（每首歌只刷新一次，避免死循环）
+            // 2. 重新整理：重新解析（每首歌只重新整理一次，避免死迴圈）
             if self.refreshAttempts < 1 {
                 self.refreshAttempts += 1
                 let failedBili = self.activeAutoBiliCandidate[key]?.bvid
@@ -2532,7 +2532,7 @@ final class AppCoordinator: ObservableObject {
                     self.autoBiliAudioCache["\(key):\(failedBili)"] = nil
                     if self.autoBiliCache[key]?.bvid == failedBili { self.autoBiliCache[key] = nil }
                 }
-                // 刷新時不重用離線下載檔（可能正是它損壞），改解析線上音源。
+                // 重新整理時不重用離線下載檔（可能正是它損壞），改解析線上音源。
                 let result = await self.resolveStream(for: track, failedBiliCandidate: failedBili,
                                                       allowDownloadedFile: false)
                 if case .success(let audio) = result, !Task.isCancelled {
@@ -2548,23 +2548,23 @@ final class AppCoordinator: ObservableObject {
                 }
             }
             guard !Task.isCancelled else { return }
-            // 3. 刷新失败 → 连续失败计数 + 自动下一首 / 停止
+            // 3. 重新整理失敗 → 連續失敗計數 + 自動下一首 / 停止
             self.consecutivePlayFailures += 1
-            self.statusMessage = "播放失败：\(reason)"
+            self.statusMessage = "播放失敗：\(reason)"
             await self.advanceAfterFailure(shouldPlay: true)
         }
     }
 
     /// 原版 resolvePlaybackFailureAdvanceAction + MAX_CONSECUTIVE_FAILURES：
-    /// 无法播放时自动切到下一首（仅在列表循环且位于末尾时回到开头），连续失败达到上限（10 次）则停止。
+    /// 無法播放時自動切到下一首（僅在列表迴圈且位於末尾時回到開頭），連續失敗達到上限（10 次）則停止。
     private func advanceAfterFailure(shouldPlay: Bool) async {
         if ltw.isInRoom && !isController {
-            // 听众端等待房主推进，不自行切歌
+            // 聽眾端等待房主推進，不自行切歌
             isPlaying = false
             return
         }
         if consecutivePlayFailures >= AutoSourceSwitch.maxConsecutiveFailures {
-            statusMessage = "连续播放失败次数过多，已停止播放"
+            statusMessage = "連續播放失敗次數過多，已停止播放"
             engine.pause()
             isPlaying = false
             return
@@ -2597,7 +2597,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 播放一批网易云歌曲（歌单/排行榜/搜索结果/每日推荐/私人漫游）
+    /// 播放一批網易雲歌曲（歌單/排行榜/搜尋結果/每日推薦/私人漫遊）
     func play(songs: [NeteaseSong], startAt index: Int = 0) async {
         guard !songs.isEmpty else { return }
         queue = songs.map { $0.track }
@@ -2615,7 +2615,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 记录到「继续播放」（UserDefaults 持久化）
+    /// 記錄到「繼續播放」（UserDefaults 持久化）
     private func recordRecent(songs: [NeteaseSong], index: Int) {
         guard index >= 0, index < songs.count else { return }
         let current = songs[index]
@@ -2635,7 +2635,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    /// 播放一批 B站视频（音频流）
+    /// 播放一批 B站影片（音訊流）
     func play(bilibili videos: [BiliVideo], startAt index: Int = 0) async {
         guard !videos.isEmpty else { return }
         queue = videos.map { $0.track }
@@ -2736,7 +2736,7 @@ final class AppCoordinator: ObservableObject {
         catch { statusMessage = error.localizedDescription }
     }
 
-    /// 換源播放單首 Spotify 歌曲：在本 App 內聽完整版（網易雲優先，B站兜底）。
+    /// 換源播放單首 Spotify 歌曲：在本 App 內聽完整版（網易雲優先，B站備援）。
     /// 在一起聽房間內會把換源後曲目同步給所有成員。
     @discardableResult
     func playSpotifyViaAlternateSource(_ item: SpotifyTrackItem) async -> String? {
@@ -2822,7 +2822,7 @@ final class AppCoordinator: ObservableObject {
             recordLikedOrigin(converted: track, spotifyItem: item)
             return track
         }
-        // B站兜底：歌名+歌手搜尋，取標題命中且時長接近者
+        // B站備援：歌名+歌手搜尋，取標題命中且時長接近者
         let keyword = "\(item.name) \(item.artists.first ?? "")"
             .trimmingCharacters(in: .whitespaces)
         if let videos = try? await bilibili.search(keyword: keyword, page: 1, pageSize: 20),
@@ -2843,8 +2843,8 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 以歌名+歌手在網易雲找同一首（換源、Spotify 歌詞、愛心跨來源同步共用）。
-    /// 多組關鍵字依序搜尋彙整去重（原歌名+歌手、去後綴+歌手、只歌名、
-    /// 簡繁變體），評分與 Spotify 匹配一致：歌名全等 60 / 去後綴全等 55 /
+    /// 多組關鍵字依序搜尋彙整去重（原歌名+歌手、去字尾+歌手、只歌名、
+    /// 簡繁變體），評分與 Spotify 匹配一致：歌名全等 60 / 去字尾全等 55 /
     /// 包含 45、歌手命中 30、時長接近 20/15/10/5、差太多扣分。
     /// minScore 預設 50（換源）；愛心同步會加到帳號收藏，門檻 60，
     /// 且歌名分須 ≥40，避免只靠歌手+時長誤配。
@@ -2979,7 +2979,7 @@ final class AppCoordinator: ObservableObject {
     }
 }
 
-// MARK: - 最近播放（首页「继续播放」）
+// MARK: - 最近播放（首頁「繼續播放」）
 struct RecentPlay: Codable, Identifiable, Equatable {
     let id: String
     let title: String
@@ -2989,7 +2989,7 @@ struct RecentPlay: Codable, Identifiable, Equatable {
     let index: Int
 }
 
-// MARK: - 多源解析结果
+// MARK: - 多源解析結果
 private enum NeteaseSingleOutcome: Sendable {
     case full(ResolvedAudio)
     case preview(ResolvedAudio)
@@ -3003,7 +3003,7 @@ private struct ResolvedAudio: Sendable {
     var url: String
     var sourceLabel: String? = nil
     var notice: String? = nil
-    /// 實際音質標籤（來源接口/音軌實際回傳值組裝）。
+    /// 實際音質標籤（來源介面/音軌實際回傳值組裝）。
     var qualityLabel: String? = nil
     /// 實際音質低於使用者所選最高檔時的原因說明。
     var qualityDowngradeReason: String? = nil

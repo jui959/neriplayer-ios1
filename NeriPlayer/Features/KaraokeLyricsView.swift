@@ -5,7 +5,7 @@ import UIKit
 ///
 /// 設計要點（不破壞現有歌詞捲動）：
 /// - 捲動邏輯與 PlayerView 內的 LyricsScrollView 一致：僅當前行變化時
-///   平滑捲到中間，行高/字號固定，高亮不改變布局。
+///   平滑捲到中間，行高/字號固定，高亮不改變佈局。
 /// - 只有「當前行」掛 TimelineView 做逐字進度，其餘行是靜態 Text，
 ///   不會整表 30fps 重繪。
 /// - 播放位置由 AppCoordinator 以 4Hz 更新；當前行以錨點
@@ -97,7 +97,7 @@ struct KaraokeLyricsView: View {
 // MARK: - 當前行逐字渲染
 
 /// 當前行：依逐字時間進度漸進上色（已唱 = accent、當前字依進度混色、
-/// 未唱 = secondary），字重固定 bold 避免上色過程布局跳動。
+/// 未唱 = secondary），字重固定 bold 避免上色過程佈局跳動。
 private struct KaraokeActiveLine: View {
     let line: LyricLine
     let positionMs: Int64
@@ -130,13 +130,13 @@ private struct KaraokeActiveLine: View {
     private func estimatedPositionMs(now: Date) -> Int64 {
         guard isPlaying else { return positionMs }
         let elapsedMs = now.timeIntervalSince(anchorDate) * 1000
-        // 錨點每 250ms 刷新一次；內插上限 600ms，避免切歌/seek 競態時衝過頭
+        // 錨點每 250ms 重新整理一次；內插上限 600ms，避免切歌/seek 競態時衝過頭
         let interpolated = Double(anchorPositionMs)
             + min(max(elapsedMs, 0), 600) * max(playbackRate, 0)
         return Int64(interpolated)
     }
 
-    /// 逐字組 AttributedString：多字元的逐字段（如英文單字）內部再依
+    /// 逐字組 AttributedString：多字元的逐欄位（如英文單字）內部再依
     /// 字元進度混色，對齊 upstream calculateLineProgress 的字元級進度。
     private func attributedText(at nowMs: Int64) -> AttributedString {
         var result = AttributedString()

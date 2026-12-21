@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// 探索页（对齐安卓 NeriPlayer ExploreScreen）：
-/// 搜索框 + 音源（网易云 / 哔哩哔哩 / 链接）+ 搜索历史 + 分类歌单卡片瀑布流；
-/// 输入关键词后显示搜索结果。
+/// 探索頁（對齊安卓 NeriPlayer ExploreScreen）：
+/// 搜尋框 + 音源（網易雲 / 嗶哩嗶哩 / 連結）+ 搜尋歷史 + 分類歌單卡片瀑布流；
+/// 輸入關鍵詞後顯示搜尋結果。
 struct SearchView: View {
     @EnvironmentObject var app: AppCoordinator
 
@@ -23,7 +23,7 @@ struct SearchView: View {
     @State private var showBiliLogin = false
     @State private var showYouTubeLogin = false
 
-    // 探索页（空关键词）
+    // 探索頁（空關鍵詞）
     @State private var history: [String] = []
     @State private var hotKeywords: [HotSearchKeyword] = []
     @State private var hotLoaded = false
@@ -34,20 +34,20 @@ struct SearchView: View {
     @State private var exploreRequestID = 0
     @State private var exploreLoaded = false
 
-    // 链接解析
+    // 連結解析
     @State private var linkText = ""
     @State private var linkBusy = false
     @State private var linkStatus = ""
     @State private var linkError = false
 
     private let linkSource = "link"
-    private let exploreCats = ["全部", "流行", "影视原声", "华语", "怀旧", "摇滚", "民谣", "电子", "二次元", "说唱", "爵士", "轻音乐", "古典"]
+    private let exploreCats = ["全部", "流行", "影視原聲", "華語", "懷舊", "搖滾", "民謠", "電子", "二次元", "說唱", "爵士", "輕音樂", "古典"]
     private let sources: [(id: String, title: String)] = [
-        (SourceRegistry.neteaseId, "网易云"),
-        (SourceRegistry.bilibiliId, "哔哩哔哩"),
+        (SourceRegistry.neteaseId, "網易雲"),
+        (SourceRegistry.bilibiliId, "嗶哩嗶哩"),
         (SourceRegistry.youtubeMusicId, "YouTube"),
         (SourceRegistry.spotifyId, "Spotify"),
-        ("link", "链接")
+        ("link", "連結")
     ]
 
     private var isBili: Bool { source == SourceRegistry.bilibiliId }
@@ -73,11 +73,11 @@ struct SearchView: View {
                     } else if isBili {
                         biliAccountBar
                         if trimmedKeyword.isEmpty {
-                            placeholderInfo("搜索 B站视频", "输入关键词搜索 B站视频，点击即可播放其音频流")
+                            placeholderInfo("搜尋 B站影片", "輸入關鍵詞搜尋 B站影片，點選即可播放其音訊流")
                         } else if isSearching && biliVideos.isEmpty {
                             loadingRow
                         } else if biliVideos.isEmpty {
-                            emptyRow("没有找到相关视频")
+                            emptyRow("沒有找到相關影片")
                         } else {
                             biliResultList
                         }
@@ -86,11 +86,11 @@ struct SearchView: View {
                     } else if isYouTube {
                         youtubeAccountBar
                         if trimmedKeyword.isEmpty {
-                            placeholderInfo("搜索 YouTube Music", "输入关键词搜索 YouTube Music 歌曲，点击即可播放音频流\n（游客可用；播放被风控时登录账号即可）")
+                            placeholderInfo("搜尋 YouTube Music", "輸入關鍵詞搜尋 YouTube Music 歌曲，點選即可播放音訊流\n（遊客可用；播放被風控時登入帳號即可）")
                         } else if isSearching && ytTracks.isEmpty {
                             loadingRow
                         } else if ytTracks.isEmpty {
-                            emptyRow("没有找到相关 YouTube Music 歌曲")
+                            emptyRow("沒有找到相關 YouTube Music 歌曲")
                         } else {
                             youtubeResultList
                         }
@@ -102,10 +102,10 @@ struct SearchView: View {
                             if isSearching && songs.isEmpty && collections.isEmpty {
                                 loadingRow
                             } else if category == .song {
-                                if songs.isEmpty { emptyRow("没有找到相关歌曲") }
+                                if songs.isEmpty { emptyRow("沒有找到相關歌曲") }
                                 else { songResultList }
                             } else {
-                                if collections.isEmpty { emptyRow("没有找到相关结果") }
+                                if collections.isEmpty { emptyRow("沒有找到相關結果") }
                                 else { collectionResultList }
                             }
                         }
@@ -119,8 +119,8 @@ struct SearchView: View {
                 if history.isEmpty { history = SearchHistoryStore.load() }
                 if !hotLoaded {
                     hotLoaded = true
-                    // 热门搜索抓不到就保持空（只显示历史，不用假数据填充）；
-                    // 并行加载，不阻塞探索页歌单
+                    // 熱門搜尋抓不到就保持空（只顯示歷史，不用假資料填充）；
+                    // 並行載入，不阻塞探索頁歌單
                     Task { hotKeywords = await app.netease.hotSearchKeywords(limit: 20) }
                 }
                 if !exploreLoaded {
@@ -168,7 +168,7 @@ struct SearchView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清空搜索词")
+                .accessibilityLabel("清空搜尋詞")
             }
         }
         .padding(.horizontal, 14)
@@ -178,11 +178,11 @@ struct SearchView: View {
     }
 
     private var searchPlaceholder: String {
-        if isLink { return "粘贴链接" }
-        if isBili { return "搜索 B站视频" }
-        if isYouTube { return "搜索 YouTube Music 歌曲" }
-        if isSpotify { return "搜索 Spotify 歌曲" }
-        return "搜索关键词"
+        if isLink { return "貼上連結" }
+        if isBili { return "搜尋 B站影片" }
+        if isYouTube { return "搜尋 YouTube Music 歌曲" }
+        if isSpotify { return "搜尋 Spotify 歌曲" }
+        return "搜尋關鍵詞"
     }
 
     private var sourcePicker: some View {
@@ -228,7 +228,7 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - 网易云探索（搜索历史 + 分类 + 歌单瀑布流）
+    // MARK: - 網易雲探索（搜尋歷史 + 分類 + 歌單瀑布流）
     private var neteaseExplore: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !history.isEmpty {
@@ -236,7 +236,7 @@ struct SearchView: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("搜索历史")
+                    Text("搜尋歷史")
                         .font(.subheadline.weight(.semibold))
                     Spacer()
                     Button("清空") { clearHistory() }
@@ -265,7 +265,7 @@ struct SearchView: View {
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("删除搜索历史 \(item)")
+                            .accessibilityLabel("刪除搜尋歷史 \(item)")
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -280,7 +280,7 @@ struct SearchView: View {
                     Image(systemName: "flame.fill")
                         .font(.caption)
                         .foregroundStyle(.red)
-                    Text("热门搜索")
+                    Text("熱門搜尋")
                         .font(.subheadline.weight(.semibold))
                     Spacer()
                 }
@@ -331,12 +331,12 @@ struct SearchView: View {
                         } label: {
                             Text(cat)
                                 .font(.subheadline.weight(exploreCat == cat ? .semibold : .regular))
-                                .foregroundStyle(exploreCat == cat ? Color.red : Color.primary)
+                                .foregroundStyle(exploreCat == cat ? Color.accentColor : Color.primary)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 9)
-                                .background(exploreCat == cat ? Color.red.opacity(0.08) : Color(.secondarySystemGroupedBackground), in: Capsule())
+                                .background(exploreCat == cat ? Color.accentColor.opacity(0.08) : Color(.secondarySystemGroupedBackground), in: Capsule())
                                 .overlay(
-                                    Capsule().strokeBorder(exploreCat == cat ? Color.red : Color.clear, lineWidth: 1.2)
+                                    Capsule().strokeBorder(exploreCat == cat ? Color.accentColor : Color.clear, lineWidth: 1.2)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -348,18 +348,18 @@ struct SearchView: View {
             if catLoading && catPlaylists.isEmpty {
                 HStack {
                     Spacer()
-                    ProgressView("加载歌单…")
+                    ProgressView("載入歌單…")
                     Spacer()
                 }
                 .padding(.top, 36)
             } else if let err = catError, catPlaylists.isEmpty {
                 VStack(spacing: 10) {
-                    Text("歌单加载失败：\(err)")
+                    Text("歌單載入失敗：\(err)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
-                    Button("重试") {
+                    Button("重試") {
                         Task { await loadExplore(cat: exploreCat) }
                     }
                     .buttonStyle(.bordered)
@@ -422,9 +422,9 @@ struct SearchView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    // MARK: - 网易云搜索结果
+    // MARK: - 網易雲搜尋結果
     private var resultTypePicker: some View {
-        Picker("搜索类型", selection: $category) {
+        Picker("搜尋型別", selection: $category) {
             ForEach(SearchCategory.allCases) { c in
                 Text(c.label).tag(c)
             }
@@ -490,8 +490,8 @@ struct SearchView: View {
         await app.play(songs: songs, startAt: idx)
     }
 
-    /// 专辑 / 歌手 / 歌单结果行：点击进对应详情页
-    /// （searchCollections 统一以 Playlist 返回，creatorName = 专辑歌手名 / 歌手别名）。
+    /// 專輯 / 歌手 / 歌單結果行：點選進對應詳情頁
+    /// （searchCollections 統一以 Playlist 返回，creatorName = 專輯歌手名 / 歌手別名）。
     private func collectionRow(_ pl: Playlist) -> some View {
         HStack(spacing: 12) {
             coverThumb(pl.coverUrl, placeholder: collectionPlaceholder, width: 50, height: 50)
@@ -502,7 +502,7 @@ struct SearchView: View {
                 } else if category == .artist {
                     Text("歌手").font(.caption).foregroundStyle(.secondary)
                 } else if category == .album {
-                    Text("专辑").font(.caption).foregroundStyle(.secondary)
+                    Text("專輯").font(.caption).foregroundStyle(.secondary)
                 }
                 if let count = pl.trackCount {
                     Text("\(count) 首").font(.caption2).foregroundStyle(.tertiary)
@@ -545,17 +545,17 @@ struct SearchView: View {
                 .font(.caption)
                 .foregroundStyle(app.bilibili.auth.isLoggedIn ? Color.green : Color.secondary)
             if app.bilibili.auth.isLoggedIn {
-                Text("已登录 B站：\(app.bilibili.auth.uname ?? "B站账号")")
+                Text("已登入 B站：\(app.bilibili.auth.uname ?? "B站帳號")")
                     .font(.caption)
                     .lineLimit(1)
             } else {
-                Text("未登录 B站（登录后音质更好、解析更稳）")
+                Text("未登入 B站（登入後音質更好、解析更穩）")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Button(app.bilibili.auth.isLoggedIn ? "切换账号" : "登录 B站") {
+            Button(app.bilibili.auth.isLoggedIn ? "切換帳號" : "登入 B站") {
                 showBiliLogin = true
             }
             .font(.caption.weight(.semibold))
@@ -624,17 +624,17 @@ struct SearchView: View {
                 .font(.caption)
                 .foregroundStyle(app.youtube.isLoggedIn ? Color.green : Color.red.opacity(0.75))
             if app.youtube.isLoggedIn {
-                Text("已登录 YouTube Music（\(app.youtube.savedCookieCount) 个 Cookie）")
+                Text("已登入 YouTube Music（\(app.youtube.savedCookieCount) 個 Cookie）")
                     .font(.caption)
                     .lineLimit(1)
             } else {
-                Text("未登录 YouTube（游客可搜索/播放，被风控时请登录）")
+                Text("未登入 YouTube（遊客可搜尋/播放，被風控時請登入）")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Button(app.youtube.isLoggedIn ? "切换账号" : "登录 YouTube") {
+            Button(app.youtube.isLoggedIn ? "切換帳號" : "登入 YouTube") {
                 showYouTubeLogin = true
             }
             .font(.caption.weight(.semibold))
@@ -704,12 +704,12 @@ struct SearchView: View {
         await app.play(youtube: ytTracks, startAt: idx)
     }
 
-    // MARK: - 链接解析
+    // MARK: - 連結解析
     private var linkPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("粘贴链接播放")
+            Text("貼上連結播放")
                 .font(.headline)
-            Text("支持网易云歌曲/歌单链接、纯数字歌曲 ID、B站视频链接或 BV 号、YouTube 视频链接（youtube.com/watch?v= / youtu.be / music.youtube.com）或 11 位视频 ID。")
+            Text("支援網易雲歌曲/歌單連結、純數字歌曲 ID、B站影片連結或 BV 號、YouTube 影片連結（youtube.com/watch?v= / youtu.be / music.youtube.com）或 11 位影片 ID。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ZStack(alignment: .topLeading) {
@@ -734,7 +734,7 @@ struct SearchView: View {
             } label: {
                 HStack(spacing: 6) {
                     if linkBusy { ProgressView().tint(.white) }
-                    Text(linkBusy ? "正在解析…" : "解析并播放")
+                    Text(linkBusy ? "正在解析…" : "解析並播放")
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -761,34 +761,34 @@ struct SearchView: View {
         if let bvid = Self.extractBvid(raw) {
             do {
                 guard let video = try await app.bilibili.videoDetail(bvid: bvid) else {
-                    linkStatus = "未找到该 B站视频"
+                    linkStatus = "未找到該 B站影片"
                     linkError = true
                     return
                 }
                 linkStatus = "正在播放：\(video.name)"
                 await app.play(bilibili: [video], startAt: 0)
             } catch {
-                linkStatus = "B站解析失败：\(error.localizedDescription)"
+                linkStatus = "B站解析失敗：\(error.localizedDescription)"
                 linkError = true
             }
             return
         }
 
         if let ytId = YouTubeMusicAPI.extractVideoId(from: raw) {
-            linkStatus = "正在解析 YouTube 视频…"
+            linkStatus = "正在解析 YouTube 影片…"
             do {
                 let info = try await app.youtube.fetchVideoInfo(videoId: ytId)
                 linkStatus = "正在播放：\(info.title) - \(info.artist)"
                 await app.play(youtube: [info], startAt: 0)
             } catch {
-                linkStatus = "YouTube 解析失败：\(error.localizedDescription)"
+                linkStatus = "YouTube 解析失敗：\(error.localizedDescription)"
                 linkError = true
             }
             return
         }
 
         guard let parsed = Self.extractNetease(from: raw) else {
-            linkStatus = "无法识别链接，请检查后重试"
+            linkStatus = "無法識別連結，請檢查後重試"
             linkError = true
             return
         }
@@ -796,15 +796,15 @@ struct SearchView: View {
         do {
             if parsed.isPlaylist {
                 guard let detail = try await app.netease.playlistDetail(id: parsed.id), !detail.tracks.isEmpty else {
-                    linkStatus = "歌单为空或加载失败"
+                    linkStatus = "歌單為空或載入失敗"
                     linkError = true
                     return
                 }
-                linkStatus = "正在播放歌单：\(detail.name)（\(detail.tracks.count) 首）"
+                linkStatus = "正在播放歌單：\(detail.name)（\(detail.tracks.count) 首）"
                 await app.play(songs: detail.tracks, startAt: 0)
             } else {
                 guard let song = try await app.netease.songDetail(id: parsed.id) else {
-                    linkStatus = "未找到该歌曲"
+                    linkStatus = "未找到該歌曲"
                     linkError = true
                     return
                 }
@@ -812,7 +812,7 @@ struct SearchView: View {
                 await app.play(songs: [song], startAt: 0)
             }
         } catch {
-            linkStatus = "网易云解析失败：\(error.localizedDescription)"
+            linkStatus = "網易雲解析失敗：\(error.localizedDescription)"
             linkError = true
         }
     }
@@ -858,7 +858,7 @@ struct SearchView: View {
     private var loadingRow: some View {
         HStack {
             Spacer()
-            ProgressView("搜索中…")
+            ProgressView("搜尋中…")
             Spacer()
         }
         .padding(.top, 36)
@@ -892,8 +892,8 @@ struct SearchView: View {
     }
 
     private func formatCount(_ n: Int) -> String {
-        if n >= 100_000_000 { return String(format: "%.1f亿", Double(n) / 100_000_000) }
-        if n >= 10_000 { return String(format: "%.1f万", Double(n) / 10_000) }
+        if n >= 100_000_000 { return String(format: "%.1f億", Double(n) / 100_000_000) }
+        if n >= 10_000 { return String(format: "%.1f萬", Double(n) / 10_000) }
         return "\(n)"
     }
 
@@ -970,7 +970,7 @@ struct SearchView: View {
                     if !Task.isCancelled {
                         await MainActor.run {
                             isSearching = false
-                            app.statusMessage = "搜索失败：\(error.localizedDescription)"
+                            app.statusMessage = "搜尋失敗：\(error.localizedDescription)"
                         }
                     }
                 }
@@ -995,7 +995,7 @@ struct SearchView: View {
                         await MainActor.run {
                             isSearching = false
                             ytTracks = []
-                            app.statusMessage = "YouTube 搜索失败：\(error.localizedDescription)"
+                            app.statusMessage = "YouTube 搜尋失敗：\(error.localizedDescription)"
                         }
                     }
                 }
@@ -1029,7 +1029,7 @@ struct SearchView: View {
                 if !Task.isCancelled {
                     await MainActor.run {
                         isSearching = false
-                        app.statusMessage = "搜索失败：\(error.localizedDescription)"
+                        app.statusMessage = "搜尋失敗：\(error.localizedDescription)"
                     }
                 }
             }
@@ -1037,7 +1037,7 @@ struct SearchView: View {
     }
 
     // MARK: - History
-    /// 历史 / 热门词点击：填入搜索框、记入历史（置顶）并立即搜索。
+    /// 歷史 / 熱門詞點選：填入搜尋框、記入歷史（置頂）並立即搜尋。
     private func searchFromKeyword(_ word: String) {
         let q = word.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
@@ -1068,7 +1068,7 @@ struct SearchView: View {
     }
 }
 
-// MARK: - 搜索历史存储（UserDefaults，最近 20 条，去重、最新在前）
+// MARK: - 搜尋歷史儲存（UserDefaults，最近 20 條，去重、最新在前）
 enum SearchHistoryStore {
     static let maxCount = 20
     private static let key = "search_history"
@@ -1099,7 +1099,7 @@ enum SearchHistoryStore {
     }
 }
 
-// MARK: - FlowLayout（搜索历史 chips 自动换行，iOS 16 Layout）
+// MARK: - FlowLayout（搜尋歷史 chips 自動換行，iOS 16 Layout）
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 

@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - 評論模型（對齊 upstream SongComment / CommentPage 的網易雲子集）
+// MARK: - 留言模型（對齊 upstream SongComment / CommentPage 的網易雲子集）
 
 struct NeteaseComment: Identifiable, Equatable {
     let id: String
@@ -21,7 +21,7 @@ struct NeteaseComment: Identifiable, Equatable {
 
 struct NeteaseCommentQuote: Equatable {
     let nickname: String
-    /// nil = 原評論已刪除（status -5）
+    /// nil = 原留言已刪除（status -5）
     let content: String?
 }
 
@@ -29,7 +29,7 @@ struct NeteaseCommentPage {
     let comments: [NeteaseComment]
     let total: Int64?
     let hasMore: Bool
-    /// 下一頁游標（最新排序必須用它，不能用 offset 代替時間邊界）
+    /// 下一頁遊標（最新排序必須用它，不能用 offset 代替時間邊界）
     let nextCursor: String?
 }
 
@@ -55,11 +55,11 @@ enum NeteaseCommentSort: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - 評論 API
+// MARK: - 留言 API
 
 extension NeteaseAPI {
 
-    /// 歌曲評論（對齊 upstream NeteaseClient.getSongCommentsCancellable）：
+    /// 歌曲留言（對齊 upstream NeteaseClient.getSongCommentsCancellable）：
     /// 明文 POST `/api/v2/resource/comments`，threadId = `R_SO_4_{songId}`。
     /// - 熱門：cursor = `normalHot#{offset}`
     /// - 最新：第 1 頁 cursor = "0"，之後必須帶上一頁回傳的 cursor
@@ -176,7 +176,7 @@ extension NeteaseAPI {
         let cursor = (data["cursor"] as? String).flatMap {
             $0.isEmpty || $0 == "null" ? nil : $0
         } ?? comments.last?.createTimeMs.map(String.init)
-        // 分頁不能原地踏步：hasMore 卻沒資料/沒游標時視為到底，避免 UI 無限載入
+        // 分頁不能原地踏步：hasMore 卻沒資料/沒遊標時視為到底，避免 UI 無限載入
         let canAdvance = !comments.isEmpty && (sort == .hot || cursor != nil)
         return NeteaseCommentPage(
             comments: comments,
@@ -207,7 +207,7 @@ extension NeteaseAPI {
             ? (floor?["comments"] as? [[String: Any]] ?? [])
                 .compactMap { parseComment($0, includePreview: false) }
             : []
-        // 回覆數位置隨接口形態而變：頂層 replyCount 或 showFloorComment.replyCount；
+        // 回覆數位置隨介面形態而變：頂層 replyCount 或 showFloorComment.replyCount；
         // 兩處都沒有回 nil（UI 隱藏），不能回 0 誤示「0 條回覆」
         let replyCount = commentInt64(item["replyCount"])
             ?? floor.flatMap { commentInt64($0["replyCount"]) }

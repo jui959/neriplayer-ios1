@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// 全屏播放页（对齐原版 NowPlayingScreen + LyricsScreen 的结构）：
-/// - 顶部：收起、封面/歌词分页切换、一起听状态
-/// - 中间：分页视图（封面页 / 歌词页），由几何尺寸约束，不会再与底部控件互相挤压
-/// - 底部：进度条（拖动松手才 seek，避免拖动时频繁 seek/同步）+ 播放控制 + 播放队列
+/// 全屏播放頁（對齊原版 NowPlayingScreen + LyricsScreen 的結構）：
+/// - 頂部：收起、封面/歌詞分頁切換、一起聽狀態
+/// - 中間：分頁檢視（封面頁 / 歌詞頁），由幾何尺寸約束，不會再與底部控制元件互相擠壓
+/// - 底部：進度條（拖動鬆手才 seek，避免拖動時頻繁 seek/同步）+ 播放控制 + 播放佇列
 struct PlayerView: View {
     @EnvironmentObject var app: AppCoordinator
     @Environment(\.dismiss) private var dismiss
@@ -12,11 +12,11 @@ struct PlayerView: View {
     @State private var page = 0
     @State private var dragMs: Double?
     @State private var showQueue = false
-    /// 網易雲評論區 sheet
+    /// 網易雲留言區 sheet
     @State private var showComments = false
     /// 逐字卡拉 OK 歌詞開關（歌詞頁切換，持久化；無逐字資料時自動退回整行高亮）
     @AppStorage("karaoke_lyrics_enabled") private var karaokeEnabled = true
-    /// 全屏播放页下滑收起手势的跟手位移
+    /// 全屏播放頁下滑收起手勢的跟手位移
     @State private var dismissOffset: CGFloat = 0
     @State private var isPullingDown = false
     /// 愛心點按彈跳動畫
@@ -29,8 +29,8 @@ struct PlayerView: View {
     private var track: Track? { app.currentTrack }
     private var durationMs: Int64 { max(0, Int64(track?.durationMs ?? 0)) }
 
-    /// 下滑收起：封面页可全屏任意位置下拉；歌词页仅允许从顶部区域（含标题栏）开始下拉，
-    /// 避免拦截歌词列表的纵向滚动；横向拖动（封面/歌词翻页、进度条）不触发。
+    /// 下滑收起：封面頁可全屏任意位置下拉；歌詞頁僅允許從頂部區域（含標題欄）開始下拉，
+    /// 避免攔截歌詞列表的縱向滾動；橫向拖動（封面/歌詞翻頁、進度條）不觸發。
     private var pullDownGesture: some Gesture {
         DragGesture(minimumDistance: 24, coordinateSpace: .local)
             .onChanged { value in
@@ -177,13 +177,13 @@ struct PlayerView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("收起播放页")
+            .accessibilityLabel("收起播放頁")
 
             Spacer(minLength: 0)
 
-            Picker("页面", selection: $page) {
+            Picker("頁面", selection: $page) {
                 Text("封面").tag(0)
-                Text("歌词").tag(1)
+                Text("歌詞").tag(1)
             }
             .pickerStyle(.segmented)
             .frame(width: 150)
@@ -202,10 +202,10 @@ struct PlayerView: View {
                             .frame(width: 8, height: 8)
                             .offset(x: -10, y: 12)
                     }
-                    .accessibilityLabel(app.ltw.isConnected ? "一起听已连接" : "一起听重连中")
+                    .accessibilityLabel(app.ltw.isConnected ? "一起聽已連線" : "一起聽重連中")
                 }
 
-                // 評論區入口：非網易雲歌曲開啟後顯示不支援提示
+                // 留言區入口：非網易雲歌曲開啟後顯示不支援提示
                 Button {
                     showComments = true
                 } label: {
@@ -216,7 +216,7 @@ struct PlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(track == nil)
-                .accessibilityLabel("歌曲評論")
+                .accessibilityLabel("歌曲留言")
             }
         }
         .padding(.horizontal, 12)
@@ -257,7 +257,7 @@ struct PlayerView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
-                Text(track?.artist.isEmpty == false ? (track?.artist ?? "") : "选择一首歌开始播放")
+                Text(track?.artist.isEmpty == false ? (track?.artist ?? "") : "選擇一首歌開始播放")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -276,13 +276,13 @@ struct PlayerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.caption.weight(.semibold))
-                    Text("已换源：\(label)")
+                    Text("已換源：\(label)")
                         .font(.caption.weight(.medium))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.orange.opacity(0.16), in: Capsule())
-                .foregroundStyle(Color.orange)
+                .background(Color.accentColor.opacity(0.16), in: Capsule())
+                .foregroundStyle(Color.accentColor)
             }
 
             if let quality = app.activeQualityLabel, !quality.isEmpty {
@@ -308,7 +308,7 @@ struct PlayerView: View {
             if app.ltw.isInRoom {
                 HStack(spacing: 6) {
                     Image(systemName: app.ltw.isController ? "crown.fill" : "person.2.fill")
-                    Text("一起听 · \(app.ltw.isController ? "房主" : "听众") · 房间 \(app.ltw.roomId ?? "")")
+                    Text("一起聽 · \(app.ltw.isController ? "房主" : "聽眾") · 房間 \(app.ltw.roomId ?? "")")
                 }
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 12)
@@ -354,7 +354,7 @@ struct PlayerView: View {
     private var coverPlaceholder: some View {
         ZStack {
             LinearGradient(
-                colors: [Color.pink.opacity(0.62), Color.orange.opacity(0.52)],
+                colors: [Color.accentColor.opacity(0.62), Color.orange.opacity(0.52)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -403,12 +403,12 @@ struct PlayerView: View {
                     Image(systemName: "text.alignleft")
                         .font(.system(size: 34))
                         .foregroundStyle(.tertiary)
-                    Text(track == nil ? "还没有播放歌曲"
-                         : (app.lyricsLoading ? "载入歌词中…" : "暂无歌词"))
+                    Text(track == nil ? "還沒有播放歌曲"
+                         : (app.lyricsLoading ? "載入歌詞中…" : "暫無歌詞"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if track != nil && !app.lyricsLoading {
-                        Text("纯音乐或该歌曲暂未提供歌词")
+                        Text("純音樂或該歌曲暫未提供歌詞")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
@@ -491,14 +491,14 @@ struct PlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
-                .accessibilityLabel(app.isPlaying ? "暂停" : "播放")
+                .accessibilityLabel(app.isPlaying ? "暫停" : "播放")
 
                 controlButton(icon: "forward.fill", active: false, size: 25, label: "下一首") {
                     app.skipNext()
                 }
                 .frame(maxWidth: .infinity)
 
-                controlButton(icon: "list.bullet", active: false, size: 19, label: "播放队列") {
+                controlButton(icon: "list.bullet", active: false, size: 19, label: "播放佇列") {
                     showQueue = true
                 }
                 .frame(maxWidth: .infinity)
@@ -653,9 +653,9 @@ struct PlayerView: View {
 
     private var repeatLabel: String {
         switch app.repeatMode {
-        case 1: return "单曲循环"
-        case 2: return "列表循环"
-        default: return "循环关闭"
+        case 1: return "單曲迴圈"
+        case 2: return "列表迴圈"
+        default: return "迴圈關閉"
         }
     }
 
@@ -703,7 +703,7 @@ struct PlayerView: View {
                         Image(systemName: "music.note.list")
                             .font(.system(size: 36))
                             .foregroundStyle(.tertiary)
-                        Text("播放队列为空").foregroundStyle(.secondary)
+                        Text("播放佇列為空").foregroundStyle(.secondary)
                     }
                 } else {
                     List {
@@ -763,7 +763,7 @@ struct PlayerView: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("播放队列（\(app.queue.count)）")
+            .navigationTitle("播放佇列（\(app.queue.count)）")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -779,8 +779,8 @@ struct PlayerView: View {
 
 // MARK: - Lyrics
 
-/// 歌词滚动视图：行高与字号固定（高亮仅改字重/颜色/缩放，不改变布局），
-/// 仅当当前歌词行变化时平滑滚动到中间，避免反复跳动/错位。
+/// 歌詞滾動檢視：行高與字號固定（高亮僅改字重/顏色/縮放，不改變佈局），
+/// 僅噹噹前歌詞行變化時平滑滾動到中間，避免反覆跳動/錯位。
 private struct LyricsScrollView: View {
     let lines: [LyricLine]
     let activeIndex: Int?

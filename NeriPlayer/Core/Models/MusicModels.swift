@@ -19,14 +19,14 @@ enum StreamQuality: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .standard: return "标准"
-        case .higher:   return "较高"
-        case .exhigh:   return "极高"
-        case .lossless: return "无损"
+        case .standard: return "標準"
+        case .higher:   return "較高"
+        case .exhigh:   return "極高"
+        case .lossless: return "無損"
         case .hires:    return "Hi-Res"
-        case .jyeffect: return "高清臻音"
-        case .sky:      return "沉浸环绕声"
-        case .jymaster: return "超清母带"
+        case .jyeffect: return "高畫質臻音"
+        case .sky:      return "沉浸環繞聲"
+        case .jymaster: return "超清母帶"
         }
     }
 
@@ -36,11 +36,11 @@ enum StreamQuality: String, CaseIterable, Identifiable {
         case .standard: return "128kbps"
         case .higher:   return "192kbps"
         case .exhigh:   return "320kbps"
-        case .lossless: return "FLAC 无损"
+        case .lossless: return "FLAC 無損"
         case .hires:    return "Hi-Res FLAC"
         case .jyeffect: return "臻音"
-        case .sky:      return "空间音频"
-        case .jymaster: return "最高 · 不压缩优先"
+        case .sky:      return "空間音訊"
+        case .jymaster: return "最高 · 不壓縮優先"
         }
     }
 
@@ -60,14 +60,14 @@ enum StreamQuality: String, CaseIterable, Identifiable {
 
     var apiLevel: String { rawValue }
 
-    /// 由接口回傳的 level 字串還原檔位（未知回 nil）。
+    /// 由介面回傳的 level 字串還原檔位（未知回 nil）。
     static func fromApiLevel(_ level: String?) -> StreamQuality? {
         guard let level else { return nil }
         return StreamQuality(rawValue: level.trimmingCharacters(in: .whitespaces).lowercased())
     }
 }
 
-// MARK: - Playlist (歌单)
+// MARK: - Playlist (歌單)
 struct Playlist: Identifiable, Hashable {
     let id: Int64
     let name: String
@@ -111,8 +111,8 @@ struct FavoritePlaylist: Codable, Identifiable, Hashable {
 
 // MARK: - Local playlist (本地自建歌單)
 /// 使用者自建的本地歌單（UserDefaults JSON 持久化，見 AppCoordinator.localPlaylists）。
-/// 曲目用 Track 模型跨來源保存（網易雲/B站/YouTube/本地/Spotify 皆可）；
-/// 串流 URL 不保存，播放時重新解析（Spotify 曲目播放時換源，見 playLocalPlaylist）。
+/// 曲目用 Track 模型跨來源儲存（網易雲/B站/YouTube/本地/Spotify 皆可）；
+/// 串流 URL 不儲存，播放時重新解析（Spotify 曲目播放時換源，見 playLocalPlaylist）。
 struct LocalPlaylist: Codable, Identifiable, Hashable {
     var id: String
     var name: String
@@ -145,7 +145,7 @@ struct Artist: Identifiable, Hashable {
     var idString: String { String(id) }
 }
 
-// MARK: - Album (专辑)
+// MARK: - Album (專輯)
 struct Album: Identifiable, Hashable {
     let id: Int64
     let name: String
@@ -155,7 +155,7 @@ struct Album: Identifiable, Hashable {
     var idString: String { String(id) }
 }
 
-// MARK: - Playlist detail (歌单详情)
+// MARK: - Playlist detail (歌單詳情)
 struct PlaylistDetail: Identifiable, Hashable {
     let id: Int64
     let name: String
@@ -198,10 +198,10 @@ enum SearchCategory: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .song:     return "单曲"
-        case .album:    return "专辑"
+        case .song:     return "單曲"
+        case .album:    return "專輯"
         case .artist:   return "歌手"
-        case .playlist: return "歌单"
+        case .playlist: return "歌單"
         }
     }
 }

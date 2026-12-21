@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// 網易雲歌曲評論區（播放頁 sheet 入口）。
+/// 網易雲歌曲留言區（播放頁 sheet 入口）。
 ///
-/// - 熱門 / 最新分頁載入（最新以游標分頁，對齊 upstream）
+/// - 熱門 / 最新分頁載入（最新以遊標分頁，對齊 upstream）
 /// - 換源播放時以網易雲原曲 id 為準（AppCoordinator.currentNeteaseSongIdForComments）；
-///   非網易雲歌曲（且無原曲映射）顯示不支援提示，不硬湊搜尋匹配。
+///   非網易雲歌曲（且無原曲對映）顯示不支援提示，不硬湊搜尋匹配。
 /// - 僅瀏覽：點讚/發評需要 upstream 的 checkToken 驗證鏈，本版未做，
 ///   點讚數唯讀顯示。
 struct CommentsView: View {
@@ -34,7 +34,7 @@ struct CommentsView: View {
                 } else if isLoading && comments.isEmpty {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text("載入評論中…")
+                        Text("載入留言中…")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -46,7 +46,7 @@ struct CommentsView: View {
                         Image(systemName: "text.bubble")
                             .font(.system(size: 34))
                             .foregroundStyle(.tertiary)
-                        Text("暫無評論")
+                        Text("暫無留言")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -89,9 +89,9 @@ struct CommentsView: View {
 
     private var titleText: String {
         if let total, total > 0 {
-            return "評論（\(Self.formatCount(total))）"
+            return "留言（\(Self.formatCount(total))）"
         }
-        return "評論"
+        return "留言"
     }
 
     // MARK: - 狀態頁
@@ -101,10 +101,10 @@ struct CommentsView: View {
             Image(systemName: "text.bubble")
                 .font(.system(size: 34))
                 .foregroundStyle(.tertiary)
-            Text(track == nil ? "還沒有播放歌曲" : "此歌曲不支援評論區")
+            Text(track == nil ? "還沒有播放歌曲" : "此歌曲不支援留言區")
                 .font(.subheadline.weight(.semibold))
             if let track {
-                Text("評論區目前僅支援網易雲歌曲；「\(track.name)」來自\(SourceRegistry.displayName(track.channelId))，且沒有對應的網易雲原曲。")
+                Text("留言區目前僅支援網易雲歌曲；「\(track.name)」來自\(SourceRegistry.displayName(track.channelId))，且沒有對應的網易雲原曲。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -191,7 +191,7 @@ struct CommentsView: View {
                 } else if !hasMore && !comments.isEmpty {
                     HStack {
                         Spacer()
-                        Text("已載入全部評論")
+                        Text("已載入全部留言")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                         Spacer()
@@ -233,7 +233,7 @@ struct CommentsView: View {
         } catch {
             guard generation == loadGeneration else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription
-                ?? "評論載入失敗，請稍後重試"
+                ?? "留言載入失敗，請稍後重試"
         }
         if generation == loadGeneration {
             isLoading = false
@@ -254,7 +254,7 @@ struct CommentsView: View {
                 isLoadingMore = false
                 return
             }
-            // 熱門游標分頁偶爾與上一頁重疊，去重後再併入
+            // 熱門遊標分頁偶爾與上一頁重疊，去重後再併入
             let existingIds = Set(comments.map(\.id))
             comments.append(contentsOf: result.comments.filter { !existingIds.contains($0.id) })
             if let resultTotal = result.total { total = resultTotal }
@@ -266,7 +266,7 @@ struct CommentsView: View {
         } catch {
             if generation == loadGeneration {
                 errorMessage = (error as? LocalizedError)?.errorDescription
-                    ?? "評論載入失敗"
+                    ?? "留言載入失敗"
             }
         }
         isLoadingMore = false
@@ -283,7 +283,7 @@ struct CommentsView: View {
     }
 }
 
-// MARK: - 單條評論
+// MARK: - 單條留言
 
 private struct CommentRow: View {
     let comment: NeteaseComment
@@ -293,7 +293,7 @@ private struct CommentRow: View {
             avatar
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(comment.nickname.isEmpty ? "網易雲用戶" : comment.nickname)
+                    Text(comment.nickname.isEmpty ? "網易雲使用者" : comment.nickname)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     if let timeText {
@@ -397,15 +397,15 @@ private struct CommentRow: View {
     }
 
     private func quoteText(_ quote: NeteaseCommentQuote) -> String {
-        let name = quote.nickname.isEmpty ? "網易雲用戶" : quote.nickname
+        let name = quote.nickname.isEmpty ? "網易雲使用者" : quote.nickname
         if let content = quote.content, !content.isEmpty {
             return "@\(name)：\(content)"
         }
-        return "@\(name)：原評論已刪除"
+        return "@\(name)：原留言已刪除"
     }
 
     private func replyText(_ reply: NeteaseComment) -> String {
-        let name = reply.nickname.isEmpty ? "網易雲用戶" : reply.nickname
+        let name = reply.nickname.isEmpty ? "網易雲使用者" : reply.nickname
         return "\(name)：\(reply.content)"
     }
 }

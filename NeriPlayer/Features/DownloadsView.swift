@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - 下載入口元件（歌曲列 contextMenu / 列尾圖示共用）
 
-/// contextMenu 內的下載項目：依狀態顯示下載 / 進度（可取消）/ 已下載 / 重試。
+/// contextMenu 內的下載專案：依狀態顯示下載 / 進度（可取消）/ 已下載 / 重試。
 /// 下載走 AppCoordinator.resolveDownloadStream（既有 resolve 音源鏈），
 /// 失敗原因以 statusMessage 提示並保留在離線下載頁。
 struct DownloadMenuButton: View {

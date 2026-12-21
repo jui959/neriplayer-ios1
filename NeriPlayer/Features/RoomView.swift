@@ -1,12 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// 一起听（Listen Together）云房间页。
-/// 对齐原版 NeriPlayer 的 Listen Together 流程：
-/// - 官方默认服务器 https://neriplayer.hancat.work（可留空自定义）
-/// - 创建房间：以当前播放歌曲/队列生成 initialSnapshot，返回原版邀请链接
+/// 一起聽（Listen Together）雲房間頁。
+/// 對齊原版 NeriPlayer 的 Listen Together 流程：
+/// - 官方預設伺服器 https://neriplayer.hancat.work（可留空自定義）
+/// - 建立房間：以當前播放歌曲/佇列生成 initialSnapshot，返回原版邀請連結
 ///   `neriplayer://listen-together/join?roomId=...&inviter=...&secret=...`
-/// - 加入房间：粘贴邀请链接或「房间号:密钥」，失败时在页面内给出明确原因
+/// - 加入房間：貼上邀請連結或「房間號:金鑰」，失敗時在頁面內給出明確原因
 struct RoomView: View {
     @EnvironmentObject var app: AppCoordinator
 
@@ -21,7 +21,7 @@ struct RoomView: View {
         serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 留空则使用官方默认服务器
+    /// 留空則使用官方預設伺服器
     private var effectiveServer: String? {
         trimmedServer.isEmpty ? nil : trimmedServer
     }
@@ -53,7 +53,7 @@ struct RoomView: View {
                 .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("一起听")
+            .navigationTitle("一起聽")
         }
     }
 
@@ -71,21 +71,21 @@ struct RoomView: View {
 
     private var statusTitle: String {
         if let rid = app.ltw.roomId {
-            return app.ltw.isConnected ? "已连接 · 房间 \(rid)" : "房间 \(rid) · 连接中…"
+            return app.ltw.isConnected ? "已連線 · 房間 \(rid)" : "房間 \(rid) · 連線中…"
         }
-        return "未加入房间"
+        return "未加入房間"
     }
 
     private var statusSubtitle: String {
         if !app.ltw.isInRoom {
-            return "创建房间当房主，或用邀请链接加入好友的房间"
+            return "建立房間當房主，或用邀請連結加入好友的房間"
         }
         if app.ltw.isConnected {
             return app.ltw.isController
-                ? "你是房主，切歌/暂停/进度会同步给所有成员"
-                : "你是听众，播放由房主控制（可在设置里申请控制）"
+                ? "你是房主，切歌/暫停/進度會同步給所有成員"
+                : "你是聽眾，播放由房主控制（可在設定裡申請控制）"
         }
-        return app.ltw.isConnecting ? "正在建立实时同步通道…" : "连接已断开，正在自动重连…"
+        return app.ltw.isConnecting ? "正在建立實時同步通道…" : "連線已斷開，正在自動重連…"
     }
 
     private var statusCard: some View {
@@ -105,7 +105,7 @@ struct RoomView: View {
             }
             Spacer(minLength: 4)
             if app.ltw.isInRoom {
-                Text(app.ltw.isController ? "房主" : "听众")
+                Text(app.ltw.isController ? "房主" : "聽眾")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -125,13 +125,13 @@ struct RoomView: View {
         if let link = app.roomInviteLink {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("邀请链接", systemImage: "link")
+                    Label("邀請連結", systemImage: "link")
                         .font(.headline)
                     Spacer()
                     Button {
                         copy(link)
                     } label: {
-                        Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? "已複製" : "複製", systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
@@ -146,7 +146,7 @@ struct RoomView: View {
                     .padding(10)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
 
-                Text("把链接发给好友（安卓 / 桌面端 / 另一台 iOS）。对方打开「一起听」→ 粘贴邀请链接 → 加入房间。房主保持在线即可同步播放。")
+                Text("把連結發給好友（安卓 / 桌面端 / 另一臺 iOS）。對方開啟「一起聽」→ 貼上邀請連結 → 加入房間。房主保持線上即可同步播放。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -154,12 +154,12 @@ struct RoomView: View {
                 if !app.ltw.isConnected {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text(app.ltw.isConnecting ? "正在连接同步通道…" : "连接已断开，正在自动重连…")
+                        Text(app.ltw.isConnecting ? "正在連線同步通道…" : "連線已斷開，正在自動重連…")
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
                 } else if let e = app.ltw.lastError, !e.isEmpty {
-                    Text("连接提示：\(e)")
+                    Text("連線提示：\(e)")
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 }
@@ -167,11 +167,11 @@ struct RoomView: View {
             .padding(14)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         } else if let rid = app.ltw.roomId {
-            // 非房主没有 joinSecret，显示房间号与密钥提示
+            // 非房主沒有 joinSecret，顯示房間號與金鑰提示
             VStack(alignment: .leading, spacing: 8) {
-                Label("房间号 \(rid)", systemImage: "link")
+                Label("房間號 \(rid)", systemImage: "link")
                     .font(.headline)
-                Text("你是听众，邀请链接由房主分享。")
+                Text("你是聽眾，邀請連結由房主分享。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -185,7 +185,7 @@ struct RoomView: View {
             actionError = nil
             copied = false
         } label: {
-            Label("离开房间", systemImage: "rectangle.portrait.and.arrow.right")
+            Label("離開房間", systemImage: "rectangle.portrait.and.arrow.right")
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
@@ -198,14 +198,14 @@ struct RoomView: View {
         let members = app.ltw.roomState?.members ?? []
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Label("房间成员", systemImage: "person.2.fill")
+                Label("房間成員", systemImage: "person.2.fill")
                     .font(.headline)
                 Text("\(members.isEmpty ? 1 : members.count) 人")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 if let status = app.ltw.roomState?.roomStatus, status != "active" {
-                    Text(status == "controller_offline" ? "房主离线" : status)
+                    Text(status == "controller_offline" ? "房主離線" : status)
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.orange.opacity(0.16), in: Capsule())
@@ -214,7 +214,7 @@ struct RoomView: View {
             }
 
             if members.isEmpty {
-                Text("等待成员加入… 把上面的邀请链接发给好友吧")
+                Text("等待成員加入… 把上面的邀請連結發給好友吧")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -254,7 +254,7 @@ struct RoomView: View {
             HStack(spacing: 4) {
                 Image(systemName: isHost ? "crown.fill" : "headphones")
                     .font(.caption2)
-                Text(isHost ? "房主" : "听众").font(.caption2)
+                Text(isHost ? "房主" : "聽眾").font(.caption2)
             }
             .foregroundStyle(isHost ? Color.orange : Color.secondary)
         }
@@ -264,11 +264,11 @@ struct RoomView: View {
 
     private var createCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("创建房间", systemImage: "plus.circle.fill")
+            Label("建立房間", systemImage: "plus.circle.fill")
                 .font(.headline)
-                .foregroundStyle(.pink)
+                .foregroundStyle(Color.accentColor)
 
-            Text("以当前播放的歌曲和队列创建房间，你将成为房主。")
+            Text("以當前播放的歌曲和佇列建立房間，你將成為房主。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -287,7 +287,7 @@ struct RoomView: View {
                     .clipped()
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("当前歌曲").font(.caption2).foregroundStyle(.secondary)
+                        Text("當前歌曲").font(.caption2).foregroundStyle(.secondary)
                         Text("\(t.name) - \(t.artist)")
                             .font(.subheadline)
                             .lineLimit(1)
@@ -297,7 +297,7 @@ struct RoomView: View {
                 .padding(8)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
             } else {
-                Label("请先在「发现」或「搜索」里播放一首歌，再来创建房间", systemImage: "info.circle")
+                Label("請先在「發現」或「搜尋」裡播放一首歌，再來建立房間", systemImage: "info.circle")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
@@ -307,14 +307,13 @@ struct RoomView: View {
             } label: {
                 HStack(spacing: 8) {
                     if busy { ProgressView().controlSize(.small).tint(.white) }
-                    Text(busy ? "正在创建…" : "创建房间并复制邀请")
+                    Text(busy ? "正在建立…" : "建立房間並複製邀請")
                         .font(.subheadline.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.pink)
             .disabled(busy || app.currentTrack == nil || app.ltw.isInRoom)
         }
         .padding(14)
@@ -328,11 +327,11 @@ struct RoomView: View {
 
     private var joinCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("加入好友的房间", systemImage: "person.badge.plus")
+            Label("加入好友的房間", systemImage: "person.badge.plus")
                 .font(.headline)
                 .foregroundStyle(.blue)
 
-            Text("粘贴好友分享的邀请链接（neriplayer://listen-together/join?...）或「房间号:密钥」。")
+            Text("貼上好友分享的邀請連結（neriplayer://listen-together/join?...）或「房間號:金鑰」。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -363,7 +362,7 @@ struct RoomView: View {
                         actionError = nil
                     }
                 } label: {
-                    Label("粘贴剪贴板", systemImage: "doc.on.clipboard")
+                    Label("貼上剪貼簿", systemImage: "doc.on.clipboard")
                         .font(.subheadline)
                 }
                 .buttonStyle(.bordered)
@@ -386,7 +385,7 @@ struct RoomView: View {
             } label: {
                 HStack(spacing: 8) {
                     if busy { ProgressView().controlSize(.small) }
-                    Text(busy ? "正在加入…" : "加入房间")
+                    Text(busy ? "正在加入…" : "加入房間")
                         .font(.subheadline.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -406,7 +405,7 @@ struct RoomView: View {
         VStack(alignment: .leading, spacing: 8) {
             DisclosureGroup(isExpanded: $showAdvancedServer) {
                 VStack(alignment: .leading, spacing: 8) {
-                    TextField("留空使用官方服务器", text: $serverURL)
+                    TextField("留空使用官方伺服器", text: $serverURL)
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.URL)
                         .autocapitalization(.none)
@@ -415,13 +414,13 @@ struct RoomView: View {
                             UserDefaults.standard.set(v, forKey: "ltw_server")
                         }
 
-                    Text("官方默认服务器：\(LTWClient.defaultServer)。仅当自行部署了 NeriPlayer-LTW（Cloudflare Workers）时才填写自定义地址；加入好友房间时，邀请链接里自带的 baseUrl 优先。")
+                    Text("官方預設伺服器：\(LTWClient.defaultServer)。僅當自行部署了 NeriPlayer-LTW（Cloudflare Workers）時才填寫自定義地址；加入好友房間時，邀請連結裡自帶的 baseUrl 優先。")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if !trimmedServer.isEmpty {
-                        Button("恢复默认服务器") {
+                        Button("恢復預設伺服器") {
                             serverURL = ""
                             UserDefaults.standard.removeObject(forKey: "ltw_server")
                         }
@@ -432,7 +431,7 @@ struct RoomView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "server.rack").foregroundStyle(.secondary)
-                    Text("一起听服务器").font(.subheadline)
+                    Text("一起聽伺服器").font(.subheadline)
                     Spacer()
                     Text(serverDisplay.replacingOccurrences(of: "https://", with: ""))
                         .font(.caption2)
@@ -480,7 +479,7 @@ struct RoomView: View {
         guard !busy else { return }
         let text = invite.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            actionError = "请先粘贴邀请链接或「房间号:密钥」"
+            actionError = "請先貼上邀請連結或「房間號:金鑰」"
             return
         }
         busy = true
@@ -500,7 +499,7 @@ struct RoomView: View {
     private func copy(_ link: String) {
         UIPasteboard.general.string = link
         copied = true
-        app.statusMessage = "邀请链接已复制，发给好友即可一起听"
+        app.statusMessage = "邀請連結已複製，發給好友即可一起聽"
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             copied = false

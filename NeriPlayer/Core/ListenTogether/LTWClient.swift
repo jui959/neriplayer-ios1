@@ -13,40 +13,40 @@ enum LTWError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidServerURL: return "一起听服务端地址无效"
+        case .invalidServerURL: return "一起聽服務端地址無效"
         case .invalidInvite(let msg): return msg
-        case .invalidNickname: return "昵称需为 1-24 位中文、字母或数字"
+        case .invalidNickname: return "暱稱需為 1-24 位中文、字母或數字"
         case .httpError(let code, let msg):
             if let msg, !msg.isEmpty { return "\(LTWError.friendly(msg))（HTTP \(code)）" }
-            return "服务器返回 HTTP \(code)"
+            return "伺服器返回 HTTP \(code)"
         case .notOK(let msg):
-            guard let msg, !msg.isEmpty else { return "请求被服务器拒绝" }
+            guard let msg, !msg.isEmpty else { return "請求被伺服器拒絕" }
             return LTWError.friendly(msg)
-        case .notConnected: return "房间未连接"
-        case .badMessage: return "服务器响应格式错误"
+        case .notConnected: return "房間未連線"
+        case .badMessage: return "伺服器響應格式錯誤"
         }
     }
 
-    /// 把 NeriPlayer-LTW Worker 的英文错误转成可操作的中文提示。
+    /// 把 NeriPlayer-LTW Worker 的英文錯誤轉成可操作的中文提示。
     static func friendly(_ raw: String) -> String {
         let s = raw.lowercased()
         if s.contains("room not initialized") || s.contains("room_not_found") || s.contains("room not found") {
-            return "房间不存在或已关闭，请确认邀请链接是否最新"
+            return "房間不存在或已關閉，請確認邀請連結是否最新"
         }
         if s.contains("join secret") || s.contains("invalid secret") || s.contains("invalid_secret") {
-            return "邀请密钥无效或已过期，请让房主重新复制邀请链接"
+            return "邀請金鑰無效或已過期，請讓房主重新複製邀請連結"
         }
         if s.contains("room closed") || s.contains("room_closed") {
-            return "房间已关闭"
+            return "房間已關閉"
         }
         if s.contains("room full") || s.contains("too many members") {
-            return "房间人数已满"
+            return "房間人數已滿"
         }
         if s.contains("nickname") {
-            return "昵称不合法：需为 1-24 位中文、字母或数字"
+            return "暱稱不合法：需為 1-24 位中文、字母或數字"
         }
         if s.contains("user uuid") || s.contains("useruuid") {
-            return "设备身份标识无效，请重试"
+            return "裝置身份標識無效，請重試"
         }
         return raw
     }
@@ -64,7 +64,7 @@ enum LTWEvent {
     case error(String)
 }
 
-/// 本地播放快照，供房主心跳与事件负载使用。
+/// 本地播放快照，供房主心跳與事件負載使用。
 struct LTWLocalPlayback {
     var track: Track?
     var queue: [Track]
@@ -76,11 +76,11 @@ struct LTWLocalPlayback {
 }
 
 /// Client for the NeriPlayer Listen Together Worker protocol.
-/// 对齐原版 modules/listentogether：
-/// - 默认服务器 `https://neriplayer.hancat.work/`
-/// - 邀请链接 `neriplayer://listen-together/join?roomId=...&secret=...&[baseUrl=...]&[inviter=...]`
+/// 對齊原版 modules/listentogether：
+/// - 預設伺服器 `https://neriplayer.hancat.work/`
+/// - 邀請連結 `neriplayer://listen-together/join?roomId=...&secret=...&[baseUrl=...]&[inviter=...]`
 /// - HTTP: POST /api/rooms、POST /api/rooms/{roomId}/join、GET /api/rooms/{roomId}/state、POST /api/rooms/{roomId}/leave
-/// - WebSocket: 由响应 wsUrl 提供（或 `/api/rooms/{roomId}/ws?token=...`）
+/// - WebSocket: 由響應 wsUrl 提供（或 `/api/rooms/{roomId}/ws?token=...`）
 @MainActor
 final class LTWClient: NSObject, ObservableObject {
 
@@ -98,16 +98,16 @@ final class LTWClient: NSObject, ObservableObject {
     @Published private(set) var serverTimeOffsetMs: Int64 = 0
     @Published private(set) var serverNowMs: Int64 = 0
 
-    /// 正在房间中（可能正在重连）
+    /// 正在房間中（可能正在重連）
     var isInRoom: Bool { roomId != nil }
     var isController: Bool { myRole == "controller" }
     var serverDisplayName: String {
-        if LTWClient.isDefaultServer(serverBase) { return "官方默认" }
+        if LTWClient.isDefaultServer(serverBase) { return "官方預設" }
         return serverBase.replacingOccurrences(of: "https://", with: "")
     }
 
     var onEvent: ((LTWEvent) -> Void)?
-    /// 由 AppCoordinator 注入，用于心跳/请求事件中带上本地播放进度
+    /// 由 AppCoordinator 注入，用於心跳/請求事件中帶上本地播放進度
     var playbackProvider: (() -> LTWLocalPlayback)?
 
     // MARK: Identity
@@ -194,7 +194,7 @@ final class LTWClient: NSObject, ObservableObject {
         return up.range(of: "^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$", options: .regularExpression) != nil
     }
 
-    /// 更新昵称（下次建房/入房生效）。
+    /// 更新暱稱（下次建房/入房生效）。
     func updateNickname(_ raw: String) throws {
         guard let clean = LTWClient.sanitizeNickname(raw) else { throw LTWError.invalidNickname }
         nickname = clean
@@ -209,11 +209,11 @@ final class LTWClient: NSObject, ObservableObject {
         let inviter: String?
     }
 
-    /// 解析邀请文本：支持原版 `neriplayer://listen-together/join?...`（可夹在分享文案里）、
-    /// 含 roomId/secret 的链接，以及简单的 `ROOMID:SECRET`。
+    /// 解析邀請文字：支援原版 `neriplayer://listen-together/join?...`（可夾在分享文案裡）、
+    /// 含 roomId/secret 的連結，以及簡單的 `ROOMID:SECRET`。
     func parseInvite(_ raw: String) throws -> ParsedInvite {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw LTWError.invalidInvite("请粘贴邀请链接或房间号:密钥") }
+        guard !text.isEmpty else { throw LTWError.invalidInvite("請貼上邀請連結或房間號:金鑰") }
 
         var candidate = text
         let pattern = "neriplayer(?:-debug)?://listen-together/join\\?[^\\s]+"
@@ -234,10 +234,10 @@ final class LTWClient: NSObject, ObservableObject {
             let inviter = items.first(where: { $0.name == "inviter" })?.value
             if !room.isEmpty || !secret.isEmpty {
                 guard LTWClient.isValidRoomId(room) else {
-                    throw LTWError.invalidInvite("邀请链接里的房间号无效（需为 6 位字母数字）")
+                    throw LTWError.invalidInvite("邀請連結裡的房間號無效（需為 6 位字母數字）")
                 }
                 guard !secret.isEmpty, secret.count <= 256 else {
-                    throw LTWError.invalidInvite("邀请链接里缺少密钥")
+                    throw LTWError.invalidInvite("邀請連結裡缺少金鑰")
                 }
                 var baseUrl: String? = nil
                 if !base.isEmpty {
@@ -258,7 +258,7 @@ final class LTWClient: NSObject, ObservableObject {
                 return ParsedInvite(roomId: room, joinSecret: secret, baseUrl: nil, inviter: nil)
             }
         }
-        throw LTWError.invalidInvite("无法识别邀请链接。请粘贴安卓/桌面端分享的 neriplayer://listen-together/join?... 链接，或「房间号:密钥」")
+        throw LTWError.invalidInvite("無法識別邀請連結。請貼上安卓/桌面端分享的 neriplayer://listen-together/join?... 連結，或「房間號:金鑰」")
     }
 
     func makeInviteLink(roomId: String, joinSecret: String?) -> String {
@@ -292,7 +292,7 @@ final class LTWClient: NSObject, ObservableObject {
         let resp: RoomResponse = try await post(path: "/api/rooms", body: body)
         guard resp.ok else { throw LTWError.notOK(resp.error) }
         guard let rid = resp.roomId, let ws = resolveWsUrl(resp, roomId: rid, token: resp.token) else {
-            throw LTWError.notOK(resp.error ?? "服务器未返回房间/连接信息")
+            throw LTWError.notOK(resp.error ?? "伺服器未返回房間/連線資訊")
         }
 
         self.roomId = rid
@@ -314,7 +314,7 @@ final class LTWClient: NSObject, ObservableObject {
     func joinRoom(server: String?, invite rawInvite: String) async throws {
         let invite = try parseInvite(rawInvite)
 
-        // 邀请自带 baseUrl 优先；否则用户自定义服务器；再否则默认官方服务器
+        // 邀請自帶 baseUrl 優先；否則使用者自定義伺服器；再否則預設官方伺服器
         let base: String
         if let inviteBase = invite.baseUrl {
             base = inviteBase
@@ -335,10 +335,10 @@ final class LTWClient: NSObject, ObservableObject {
         }
 
         let resp: RoomResponse = try await post(path: "/api/rooms/\(invite.roomId)/join", body: body)
-        guard resp.ok else { throw LTWError.notOK(resp.error ?? "加入房间失败") }
+        guard resp.ok else { throw LTWError.notOK(resp.error ?? "加入房間失敗") }
         let rid = resp.roomId ?? invite.roomId
         guard let ws = resolveWsUrl(resp, roomId: rid, token: resp.token) else {
-            throw LTWError.notOK("服务器未返回 WebSocket 地址")
+            throw LTWError.notOK("伺服器未返回 WebSocket 地址")
         }
 
         self.roomId = rid
@@ -377,7 +377,7 @@ final class LTWClient: NSObject, ObservableObject {
         let rid = roomId
         let tok = token
         let base = serverBase
-        // 先清空本地状态，UI 立即退出房间；再尽力通知服务端。
+        // 先清空本地狀態，UI 立即退出房間；再盡力通知服務端。
         disconnectSocket()
         roomId = nil
         token = nil
@@ -467,7 +467,7 @@ final class LTWClient: NSObject, ObservableObject {
         guard shouldReconnect, roomId != nil, reconnectTask == nil else { return }
         reconnectAttempt += 1
         if reconnectAttempt > 10 {
-            lastError = "与房间的连接已断开，请重新加入"
+            lastError = "與房間的連線已斷開，請重新加入"
             return
         }
         let delay = min(pow(2.0, Double(min(reconnectAttempt, 4))), 10.0)
@@ -576,7 +576,7 @@ final class LTWClient: NSObject, ObservableObject {
             onEvent?(.pong(nowMs: nowMs ?? localNow))
 
         case "error":
-            let msg = (obj["message"] as? String) ?? "未知错误"
+            let msg = (obj["message"] as? String) ?? "未知錯誤"
             lastError = msg
             onEvent?(.error(msg))
 

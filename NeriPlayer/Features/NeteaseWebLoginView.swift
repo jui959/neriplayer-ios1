@@ -1,12 +1,12 @@
 import SwiftUI
 import WebKit
 
-/// 网易云网页登录（对齐安卓原版 `NeteaseWebLoginActivity`：https://music.163.com/m/login）
+/// 網易雲網頁登入（對齊安卓原版 `NeteaseWebLoginActivity`：https://music.163.com/m/login）
 ///
-/// 网易云 2026-12 起直接拦截明文验证码登录接口（`/api/login/cellphone` 返回 401 ENC），
-/// 加密 weapi 登录也会返回 8821「请切换其他登录方式」。安卓原版因此改用 WebView 网页登录：
-/// 用户在网易云自己的 H5 页面里用手机号+验证码、一键登录等方式完成验证，登录成功后
-/// H5 会写入 `MUSIC_U` Cookie，这里读取 WKWebsiteDataStore 中的 Cookie 回传给 App。
+/// 網易雲 2026-12 起直接攔截明文驗證碼登入介面（`/api/login/cellphone` 返回 401 ENC），
+/// 加密 weapi 登入也會返回 8821「請切換其他登入方式」。安卓原版因此改用 WebView 網頁登入：
+/// 使用者在網易雲自己的 H5 頁面裡用手機號+驗證碼、一鍵登入等方式完成驗證，登入成功後
+/// H5 會寫入 `MUSIC_U` Cookie，這裡讀取 WKWebsiteDataStore 中的 Cookie 回傳給 App。
 struct NeteaseWebLoginView: UIViewRepresentable {
     var reloadToken: Int = 0
     var onCookie: (String) -> Void
@@ -103,14 +103,14 @@ struct NeteaseWebLoginView: UIViewRepresentable {
             }
         }
 
-        /// 把网易云相关域名的 Cookie 拼成 `k=v; ...`，只有存在非空 MUSIC_U 时才算登录成功
+        /// 把網易雲相關域名的 Cookie 拼成 `k=v; ...`，只有存在非空 MUSIC_U 時才算登入成功
         static func buildLoginCookie(from cookies: [HTTPCookie]) -> String? {
             var map: [String: String] = [:]
             for c in cookies {
                 let domain = c.domain.lowercased()
                 guard domain.contains("163.com") || domain.contains("126.net") || domain.contains("163yun.com") else { continue }
                 guard !c.name.isEmpty, !c.value.isEmpty else { continue }
-                // 优先保留 music.163.com 域下的同名 Cookie
+                // 優先保留 music.163.com 域下的同名 Cookie
                 if let existing = map[c.name], c.domain.contains("music.163.com") && !existing.isEmpty {
                     map[c.name] = c.value
                 } else if map[c.name] == nil {
@@ -121,7 +121,7 @@ struct NeteaseWebLoginView: UIViewRepresentable {
             return map.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: "; ")
         }
 
-        /// 手动检查一次（用户点击「已登录？点此检测」按钮）
+        /// 手動檢查一次（使用者點選「已登入？點此檢測」按鈕）
         func checkNow() {
             checkCookies()
         }
@@ -153,20 +153,20 @@ struct NeteaseWebLoginView: UIViewRepresentable {
             let ns = error as NSError
             if ns.domain == NSURLErrorDomain
                 && (ns.code == NSURLErrorCancelled || ns.code == NSURLErrorUnsupportedURL) {
-                // 忽略取消与 App 跳转 scheme（如 orpheus://）；Cookie 轮询仍会继续检测登录态
+                // 忽略取消與 App 跳轉 scheme（如 orpheus://）；Cookie 輪詢仍會繼續檢測登入態
                 DispatchQueue.main.async { self.parent.isLoading = false }
                 return
             }
             DispatchQueue.main.async {
                 self.parent.isLoading = false
-                self.parent.loadError = "网页加载失败：\(error.localizedDescription)"
+                self.parent.loadError = "網頁載入失敗：\(error.localizedDescription)"
             }
         }
 
         // MARK: WKUIDelegate
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            // 登录页里 target=_blank 的链接直接在当前 WebView 打开
+            // 登入頁裡 target=_blank 的連結直接在當前 WebView 開啟
             if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
                 webView.load(URLRequest(url: url))
             }
@@ -180,9 +180,9 @@ struct NeteaseWebLoginView: UIViewRepresentable {
     }
 }
 
-// MARK: - Cookie reader（供「手动检测」和清理使用）
+// MARK: - Cookie reader（供「手動檢測」和清理使用）
 enum NeteaseWebCookieReader {
-    /// 读取 WKWebView 中现有的网易云登录 Cookie（没有 MUSIC_U 时返回 nil）
+    /// 讀取 WKWebView 中現有的網易雲登入 Cookie（沒有 MUSIC_U 時返回 nil）
     static func readLoginCookie() async -> String? {
         await withCheckedContinuation { continuation in
             WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
@@ -191,7 +191,7 @@ enum NeteaseWebCookieReader {
         }
     }
 
-    /// 清除 WKWebView 的网易云网页登录状态（切换账号时使用）
+    /// 清除 WKWebView 的網易雲網頁登入狀態（切換帳號時使用）
     static func clearWebLoginData(completion: @escaping () -> Void = {}) {
         let store = WKWebsiteDataStore.default()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()

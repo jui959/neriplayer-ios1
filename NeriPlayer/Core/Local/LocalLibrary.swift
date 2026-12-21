@@ -32,7 +32,7 @@ final class LocalLibrary: ObservableObject {
             channelId: "local",
             audioId: url.lastPathComponent,
             name: name,
-            artist: "本地音乐"
+            artist: "本地音樂"
         )
         t.mediaUri = url.absoluteString
         guard !tracks.contains(where: { $0.mediaUri == t.mediaUri }) else { return }

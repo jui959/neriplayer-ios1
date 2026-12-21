@@ -14,7 +14,7 @@ enum NeriAppGroup {
     }
 }
 
-/// 寫入 App Group、供 WidgetKit 小組件讀取的當前播放快照。
+/// 寫入 App Group、供 WidgetKit 小元件讀取的當前播放快照。
 struct NowPlayingSnapshot: Codable, Equatable {
     var title: String
     var artist: String

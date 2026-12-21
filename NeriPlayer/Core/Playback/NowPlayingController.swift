@@ -26,7 +26,7 @@ final class NowPlayingController {
     private var artworkImage: UIImage?
     private var artworkURLString: String?
     private var artworkTask: Task<Void, Never>?
-    /// 最近一次 update 的參數，封面下載完成後用同一組參數重刷 info
+    /// 最近一次 update 的引數，封面下載完成後用同一組引數重刷 info
     private var lastUpdate: (track: Track, isPlaying: Bool, positionMs: Int64,
                              durationMs: Int64, canSkip: Bool)?
 
@@ -163,7 +163,7 @@ final class NowPlayingController {
                   let image = UIImage(data: data) else { return }
             guard let self, !Task.isCancelled, self.currentTrackKey == expectedKey else { return }
             self.artworkImage = image
-            // 用最近一次的播放參數重刷，把封面補進鎖定畫面
+            // 用最近一次的播放引數重刷，把封面補進鎖定畫面
             if let last = self.lastUpdate, last.track.stableKey == expectedKey {
                 self.update(track: last.track, isPlaying: last.isPlaying,
                             positionMs: last.positionMs, durationMs: last.durationMs,

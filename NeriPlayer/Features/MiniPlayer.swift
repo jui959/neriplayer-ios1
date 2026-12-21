@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 迷你播放栏：固定在每个 Tab 内容底部（Tab 栏之上），不遮挡底部 Tab 栏。
+/// 迷你播放欄：固定在每個 Tab 內容底部（Tab 欄之上），不遮擋底部 Tab 欄。
 struct MiniPlayer: View {
     @EnvironmentObject var app: AppCoordinator
     var onExpand: () -> Void
@@ -9,7 +9,7 @@ struct MiniPlayer: View {
     @State private var dragX: CGFloat = 0
     @State private var dragY: CGFloat = 0
 
-    /// 音源徽标：自动换源/本地音源标签，或当前曲目自身音源（B站 / YouTube）
+    /// 音源徽標：自動換源/本地音源標籤，或當前曲目自身音源（B站 / YouTube）
     private var audioBadge: String? {
         if let label = app.activeAudioSourceLabel, !label.isEmpty { return label }
         let channel = app.currentTrack?.channelId
@@ -19,9 +19,9 @@ struct MiniPlayer: View {
         return nil
     }
 
-    /// 迷你播放栏手势：
-    /// - 左滑下一首 / 右滑上一首（带轻微跟手位移）
-    /// - 上滑展开全屏播放页
+    /// 迷你播放欄手勢：
+    /// - 左滑下一首 / 右滑上一首（帶輕微跟手位移）
+    /// - 上滑展開全屏播放頁
     private var swipeGesture: some Gesture {
         DragGesture(minimumDistance: 14, coordinateSpace: .local)
             .onChanged { value in
@@ -106,7 +106,7 @@ struct MiniPlayer: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(app.isPlaying ? "暂停" : "播放")
+            .accessibilityLabel(app.isPlaying ? "暫停" : "播放")
         }
         .padding(.leading, 8)
         .padding(.trailing, 6)
@@ -122,13 +122,13 @@ struct MiniPlayer: View {
         .onTapGesture(perform: onExpand)
         .simultaneousGesture(swipeGesture)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("打开播放页")
-        .accessibilityHint("左右轻扫切换歌曲，上滑展开播放页")
+        .accessibilityLabel("開啟播放頁")
+        .accessibilityHint("左右輕掃切換歌曲，上滑展開播放頁")
     }
 }
 
-/// 给每个 Tab 的根视图挂上迷你播放栏（safeAreaInset 放在 Tab 内容内部，
-/// 位于 Tab 栏上方的安全区内，不会像挂在 TabView 上那样盖住底部 Tab 栏）。
+/// 給每個 Tab 的根檢視掛上迷你播放欄（safeAreaInset 放在 Tab 內容內部，
+/// 位於 Tab 欄上方的安全區內，不會像掛在 TabView 上那樣蓋住底部 Tab 欄）。
 struct MiniPlayerHost<Content: View>: View {
     @EnvironmentObject var app: AppCoordinator
     let onExpand: () -> Void

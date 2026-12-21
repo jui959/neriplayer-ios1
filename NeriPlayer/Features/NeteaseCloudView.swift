@@ -1,8 +1,8 @@
 import SwiftUI
 
-// MARK: - 網易雲雲盤（我的雲盤）
+// MARK: - 網易雲雲端硬碟（我的雲端硬碟）
 
-/// 登入後顯示雲盤歌曲列表與容量，點曲以一般網易雲曲目播放（既有 resolve 鏈，
+/// 登入後顯示雲端硬碟歌曲列表與容量，點曲以一般網易雲曲目播放（既有 resolve 鏈，
 /// 一起聽同步方式相同）。未登入顯示提示並可直接開啟登入頁。
 /// 端點 / 解析對照 upstream，見 NeteaseAPI.cloudSongs 與 NeteaseCloudParser。
 struct NeteaseCloudView: View {
@@ -40,7 +40,7 @@ struct NeteaseCloudView: View {
             } else if isLoading && songs.isEmpty {
                 VStack(spacing: 12) {
                     ProgressView()
-                    Text("載入雲盤歌曲…").foregroundStyle(.secondary)
+                    Text("載入雲端硬碟歌曲…").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, songs.isEmpty {
@@ -59,7 +59,7 @@ struct NeteaseCloudView: View {
                 songList
             }
         }
-        .navigationTitle("網易雲雲盤")
+        .navigationTitle("網易雲雲端硬碟")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showLogin) {
             LoginView().environmentObject(app)
@@ -89,7 +89,7 @@ struct NeteaseCloudView: View {
                 .foregroundStyle(.tertiary)
             Text(loginRequired ? "網易雲登入已失效" : "尚未登入網易雲")
                 .font(.headline)
-            Text("雲盤是你上傳到網易雲帳號的歌曲，登入後即可在這裡瀏覽與播放。")
+            Text("雲端硬碟是你上傳到網易雲帳號的歌曲，登入後即可在這裡瀏覽與播放。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -110,7 +110,7 @@ struct NeteaseCloudView: View {
                 if maxBytes > 0 {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Label("雲盤容量", systemImage: "icloud.fill")
+                            Label("雲端硬碟容量", systemImage: "icloud.fill")
                             Spacer()
                             Text("\(DownloadManager.formatBytes(usedBytes)) / "
                                  + "\(DownloadManager.formatBytes(maxBytes))")
@@ -140,7 +140,7 @@ struct NeteaseCloudView: View {
             Section {
                 if filteredSongs.isEmpty {
                     Text(searchText.isEmpty
-                         ? "雲盤裡還沒有歌曲"
+                         ? "雲端硬碟裡還沒有歌曲"
                          : "已載入的歌曲中找不到「\(searchText)」")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else {
@@ -190,7 +190,7 @@ struct NeteaseCloudView: View {
                 }
             }
         }
-        .searchable(text: $searchText, prompt: "搜尋已載入的雲盤歌曲")
+        .searchable(text: $searchText, prompt: "搜尋已載入的雲端硬碟歌曲")
         .refreshable {
             await loadFirstPage()
         }
@@ -246,10 +246,10 @@ struct NeteaseCloudView: View {
             if case .notLoggedIn = error {
                 loginRequired = true
             } else {
-                errorMessage = "雲盤載入失敗：\(error.localizedDescription)"
+                errorMessage = "雲端硬碟載入失敗：\(error.localizedDescription)"
             }
         } catch {
-            errorMessage = "雲盤載入失敗：\(error.localizedDescription)"
+            errorMessage = "雲端硬碟載入失敗：\(error.localizedDescription)"
         }
     }
 

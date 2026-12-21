@@ -5,7 +5,7 @@ import Combine
 
 // MARK: - 音訊輸出（目前裝置 / 取樣率 / AirPlay 路由選擇）
 //
-// 誠實限制：iOS 沒有 USB DAC 獨占模式（不像 Android USB Audio / Windows WASAPI
+// 誠實限制：iOS 沒有 USB DAC 獨佔模式（不像 Android USB Audio / Windows WASAPI
 // exclusive），App 無法繞過系統混音器、無法強制 bit-perfect 或指定 DAC 取樣率；
 // 輸出裝置與取樣率由系統依目前路由決定，下方顯示的是 AVAudioSession
 // currentRoute 與 sampleRate（系統音訊工作階段取樣率）。
@@ -63,7 +63,7 @@ final class AudioOutputMonitor: ObservableObject {
         case .builtInSpeaker: return "內建喇叭"
         case .builtInReceiver: return "聽筒"
         case .headphones: return "有線耳機"
-        case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: return "藍牙"
+        case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: return "藍芽"
         case .airPlay: return "AirPlay"
         case .usbAudio: return "USB 音訊"
         case .carAudio: return "車用音響"
@@ -121,7 +121,7 @@ struct AudioOutputSettingsSection: View {
                 AudioRoutePickerView()
                     .frame(width: 44, height: 32)
             }
-            Text("取樣率為系統音訊工作階段（AVAudioSession）的目前值，隨輸出裝置由系統決定。iOS 沒有 USB DAC 獨占模式：App 無法繞過系統混音器、強制 bit-perfect 或指定 DAC 取樣率；接 USB DAC 時系統會自動切換路由，實際取樣率以系統與 DAC 協商結果為準。")
+            Text("取樣率為系統音訊工作階段（AVAudioSession）的目前值，隨輸出裝置由系統決定。iOS 沒有 USB DAC 獨佔模式：App 無法繞過系統混音器、強制 bit-perfect 或指定 DAC 取樣率；接 USB DAC 時系統會自動切換路由，實際取樣率以系統與 DAC 協商結果為準。")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { monitor.refresh() }

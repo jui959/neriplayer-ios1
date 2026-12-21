@@ -3,12 +3,12 @@ import Combine
 import CommonCrypto
 
 // MARK: - B站音源
-/// 对齐原版 NeriPlayer 的 Bilibili 音源：
-/// 1) wbi 签名（nav 取 img_url / sub_url，注意是任意扩展名，实际为 .png）
-/// 2) 搜索 `/x/web-interface/wbi/search/type`
+/// 對齊原版 NeriPlayer 的 Bilibili 音源：
+/// 1) wbi 簽名（nav 取 img_url / sub_url，注意是任意副檔名，實際為 .png）
+/// 2) 搜尋 `/x/web-interface/wbi/search/type`
 /// 3) `/x/player/pagelist` 取 cid
-/// 4) `/x/player/wbi/playurl`（fnval=16）取 DASH 纯音频流（按带宽选最高音质）
-/// 登录后自动带 Cookie（SESSDATA 等）。
+/// 4) `/x/player/wbi/playurl`（fnval=16）取 DASH 純音訊流（按頻寬選最高音質）
+/// 登入後自動帶 Cookie（SESSDATA 等）。
 @MainActor
 final class BilibiliAPI: ObservableObject {
     static let shared = BilibiliAPI()
@@ -17,7 +17,7 @@ final class BilibiliAPI: ObservableObject {
 
     /// 允許多聲道音軌（Dolby 全景聲等）。預設關：多聲道 m4s 下混到
     /// 立體聲時置中人聲可能被壓掉（「只有音樂沒有歌聲」），故預設只選
-    /// 最高碼率的立體聲軌（Hi-Res FLAC 立體聲可選）；開啟後多聲道
+    /// 最高位元速率的立體聲軌（Hi-Res FLAC 立體聲可選）；開啟後多聲道
     /// 軌排在立體聲 AAC 之前（仍次於立體聲 FLAC）。
     @Published var allowMultichannelAudio: Bool {
         didSet { UserDefaults.standard.set(allowMultichannelAudio, forKey: "bili_allow_multichannel") }
@@ -39,23 +39,23 @@ final class BilibiliAPI: ObservableObject {
 
     private init() {
         allowMultichannelAudio = UserDefaults.standard.bool(forKey: "bili_allow_multichannel")
-        // 把 auth 的变化转发给观察 BilibiliAPI 的视图
+        // 把 auth 的變化轉發給觀察 BilibiliAPI 的檢視
         auth.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in self?.objectWillChange.send() }
         }.store(in: &cancellables)
     }
 
     // MARK: - Warm up
-    /// 启动时预热 wbi mixinKey 与设备指纹，避免首次换源时多出一次 nav/spi 请求延迟。
+    /// 啟動時預熱 wbi mixinKey 與裝置指紋，避免首次換源時多出一次 nav/spi 請求延遲。
     func warmUp() async {
         await auth.ensureFingerprintCookies()
         _ = try? await getMixinKey()
     }
 
     // MARK: - Search
-    /// - Parameter duration: B站搜索时长筛选：0 全部、1 <10 分钟、2 10-30 分钟、3 30-60 分钟、4 >60 分钟
+    /// - Parameter duration: B站搜尋時長篩選：0 全部、1 <10 分鐘、2 10-30 分鐘、3 30-60 分鐘、4 >60 分鐘
     func search(keyword: String, page: Int = 1, pageSize: Int = 20, duration: Int = 0) async throws -> [BiliVideo] {
-        // 对齐原版 BiliClient.searchVideos：search_type / keyword / order / duration / tids / page
+        // 對齊原版 BiliClient.searchVideos：search_type / keyword / order / duration / tids / page
         var params: [String: String] = [
             "search_type": "video",
             "keyword": keyword,
@@ -66,23 +66,23 @@ final class BilibiliAPI: ObservableObject {
             "page_size": String(pageSize)
         ]
         let data = try await wbiGet("/x/web-interface/wbi/search/type", params: params)
-        try checkCode(data, fallback: "B站搜索失败")
+        try checkCode(data, fallback: "B站搜尋失敗")
         guard let d = data["data"] as? [String: Any],
               let result = d["result"] as? [[String: Any]] else { return [] }
         return result.compactMap { parseVideo($0) }
     }
 
     // MARK: - Stream resolution
-    /// 解析 B站视频的 cid 与音频流候选 URL（主地址 + 备用地址，按 CDN 优先级排序）。
-    /// 对齐原版 BiliClient.getAllAudioStreams：DASH 音轨（含 dolby / flac 兜底），空音轨重试 3 次，
-    /// 仍为空则退回 html5/mp4 整段流。
+    /// 解析 B站影片的 cid 與音訊流候選 URL（主地址 + 備用地址，按 CDN 優先順序排序）。
+    /// 對齊原版 BiliClient.getAllAudioStreams：DASH 音軌（含 dolby / flac 備援），空音軌重試 3 次，
+    /// 仍為空則退回 html5/mp4 整段流。
     func resolveStreams(bvid: String, cid: String? = nil) async throws -> (cid: String?, urls: [String], qualityLabel: String?) {
-        // 不传 cid 时用明文 pagelist（无需 wbi 签名，实测约 0.09s）
+        // 不傳 cid 時用明文 pagelist（無需 wbi 簽名，實測約 0.09s）
         var realCid = (cid ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if realCid.isEmpty {
             let pages = try await pagelist(bvid: bvid)
             guard let first = pages.first, !first.cid.isEmpty else {
-                throw BiliError.server("该视频没有可播放的分 P")
+                throw BiliError.server("該影片沒有可播放的分 P")
             }
             realCid = first.cid
         }
@@ -91,9 +91,9 @@ final class BilibiliAPI: ObservableObject {
         var lastData: [String: Any]?
         for attempt in 0..<3 {
             let data = try await wbiGet("/x/player/wbi/playurl", params: params)
-            try checkCode(data, fallback: "获取 B站播放地址失败")
+            try checkCode(data, fallback: "獲取 B站播放地址失敗")
             guard let d = data["data"] as? [String: Any] else {
-                throw BiliError.server("B站播放地址响应为空")
+                throw BiliError.server("B站播放地址響應為空")
             }
             lastData = d
             let stream = Self.extractAudioStream(d, allowMultichannel: allowMultichannelAudio)
@@ -102,7 +102,7 @@ final class BilibiliAPI: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(250 * (attempt + 1)) * 1_000_000)
             }
         }
-        // 原版 html5 兜底：DASH 无音轨时按 html5/mp4 取整段流（AVPlayer 可正常出声）
+        // 原版 html5 備援：DASH 無音軌時按 html5/mp4 取整段流（AVPlayer 可正常出聲）
         if let html5 = try? await wbiGet("/x/player/wbi/playurl", params: [
             "bvid": bvid, "cid": realCid, "fnval": "0", "fnver": "0", "fourk": "0",
             "otype": "json", "platform": "html5", "high_quality": "1"
@@ -114,7 +114,7 @@ final class BilibiliAPI: ObservableObject {
             let urls = Self.extractDurlURLs(data)
             if !urls.isEmpty { return (realCid, urls, "B站整段流") }
         }
-        throw BiliError.server("该视频没有可用的音频流（可能需要大会员或充电）")
+        throw BiliError.server("該影片沒有可用的音訊流（可能需要大會員或充電）")
     }
 
     /// 最高音質請求：fnval=4048（DASH + Dolby + Hi-Res 等全部音軌格式），
@@ -126,13 +126,13 @@ final class BilibiliAPI: ObservableObject {
         ]
     }
 
-    /// 提取 DASH 音频流（dash.audio + dolby.audio + flac.audio 全部候選一起排序，
+    /// 提取 DASH 音訊流（dash.audio + dolby.audio + flac.audio 全部候選一起排序，
     /// 舊版只在 dash.audio 為空時才看 dolby/flac，Hi-Res 永遠選不到）。
     /// 最高音質、不壓縮優先，但避開「無人聲」坑，排序層級：
     ///   0 立體聲 FLAC（Hi-Res，id 30251 / codecs fLaC）——無損且立體聲
     ///   1 多聲道（Dolby 全景聲 30250 / ec-3）——僅 allowMultichannel 時在此層，
-    ///     否則排最後兜底：下混立體聲可能壓掉置中人聲
-    ///   2 標準立體聲 AAC（30280/30232/30216、mp4a），層內碼率最高者優先
+    ///     否則排最後備援：下混立體聲可能壓掉置中人聲
+    ///   2 標準立體聲 AAC（30280/30232/30216、mp4a），層內位元速率最高者優先
     ///   3 其他音軌
     /// 回傳主地址 + 備份地址與實際音質標籤（播放頁顯示，確認沒被壓縮降級）。
     static func extractAudioStream(_ data: [String: Any],
@@ -189,9 +189,9 @@ final class BilibiliAPI: ObservableObject {
         let kbps = Int(((track["bandwidth"] as? NSNumber)?.int64Value ?? 0) / 1000)
         let name: String
         if id == 30251 || codecs.hasPrefix("flac") {
-            name = "Hi-Res FLAC 无损"
+            name = "Hi-Res FLAC 無損"
         } else if id == 30250 || codecs.hasPrefix("ec-3") {
-            name = "Dolby 全景声"
+            name = "Dolby 全景聲"
         } else if codecs.hasPrefix("mp4a") || [30280, 30232, 30216].contains(id) {
             name = "AAC"
         } else if !codecs.isEmpty {
@@ -202,7 +202,7 @@ final class BilibiliAPI: ObservableObject {
         return kbps > 0 ? "\(name) · \(kbps)kbps" : name
     }
 
-    /// 兼容舊接口：只返回 URL 列表（預設不允許多聲道）。
+    /// 相容舊介面：只返回 URL 列表（預設不允許多聲道）。
     static func extractAudioURLs(_ data: [String: Any]) -> [String] {
         extractAudioStream(data, allowMultichannel: false).urls
     }
@@ -218,7 +218,7 @@ final class BilibiliAPI: ObservableObject {
         return []
     }
 
-    /// 对齐原版 prioritizeBiliStreamUrls：去重并按 CDN 评分排序
+    /// 對齊原版 prioritizeBiliStreamUrls：去重並按 CDN 評分排序
     /// （upos-*.bilivideo.com(3) > 其他 bilivideo(2) > mountaintoys(1)）。
     static func streamURLs(primary: String?, backups: [String]) -> [String] {
         var seen = Set<String>()
@@ -247,22 +247,22 @@ final class BilibiliAPI: ObservableObject {
         return 0
     }
 
-    /// 兼容旧接口：只返回最优 URL。
+    /// 相容舊介面：只返回最優 URL。
     func resolveStream(bvid: String, cid: String? = nil) async throws -> (cid: String?, url: String?) {
         let resolved = try await resolveStreams(bvid: bvid, cid: cid)
         return (resolved.cid, resolved.urls.first)
     }
 
-    // MARK: - 视频分 P 信息（自动换源选页 / 多 P 视频用）
+    // MARK: - 影片分 P 資訊（自動換源選頁 / 多 P 影片用）
     struct VideoPageInfo {
         let cid: String
         let part: String
         let durationSec: Int
     }
 
-    /// 轻量明文分 P 列表（`/x/player/pagelist`，无需 wbi 签名 / mixinKey，实测 ~0.09s）：
-    /// 返回每条分 P 的 cid、part 标题与时长，自动换源选页直接用搜索结果标题+UP 主评分即可，
-    /// 省掉 `/x/web-interface/wbi/view` 的签名与请求耗时。
+    /// 輕量明文分 P 列表（`/x/player/pagelist`，無需 wbi 簽名 / mixinKey，實測 ~0.09s）：
+    /// 返回每條分 P 的 cid、part 標題與時長，自動換源選頁直接用搜尋結果標題+UP 主評分即可，
+    /// 省掉 `/x/web-interface/wbi/view` 的簽名與請求耗時。
     func pagelist(bvid: String) async throws -> [VideoPageInfo] {
         guard var comps = URLComponents(string: "https://api.bilibili.com/x/player/pagelist") else {
             throw BiliError.badURL
@@ -279,12 +279,12 @@ final class BilibiliAPI: ObservableObject {
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status >= 200, status < 300 else {
-            throw BiliError.server("B站分P接口返回 HTTP \(status)")
+            throw BiliError.server("B站分P介面返回 HTTP \(status)")
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw BiliError.badResponse
         }
-        try checkCode(json, fallback: "获取B站分P信息失败")
+        try checkCode(json, fallback: "獲取B站分P資訊失敗")
         guard let arr = json["data"] as? [[String: Any]] else { return [] }
         var pages: [VideoPageInfo] = []
         for p in arr {
@@ -296,12 +296,12 @@ final class BilibiliAPI: ObservableObject {
         return pages
     }
 
-    /// 调用 `/x/web-interface/view` 获取视频标题、UP 主与全部分 P（cid / 分 P 标题 / 时长）。
+    /// 呼叫 `/x/web-interface/view` 獲取影片標題、UP 主與全部分 P（cid / 分 P 標題 / 時長）。
     func videoPages(bvid: String) async throws -> (title: String, ownerName: String, pages: [VideoPageInfo]) {
         let data = try await wbiGet("/x/web-interface/wbi/view", params: ["bvid": bvid])
-        try checkCode(data, fallback: "获取 B站视频信息失败")
+        try checkCode(data, fallback: "獲取 B站影片資訊失敗")
         guard let d = data["data"] as? [String: Any] else {
-            throw BiliError.server("B站视频信息为空")
+            throw BiliError.server("B站影片資訊為空")
         }
         let title = stripHTML(d["title"] as? String ?? "")
         let owner = ((d["owner"] as? [String: Any])?["name"] as? String) ?? ""
@@ -317,10 +317,10 @@ final class BilibiliAPI: ObservableObject {
         return (title, owner, pages)
     }
 
-    // MARK: - Video detail（链接解析用）
+    // MARK: - Video detail（連結解析用）
     func videoDetail(bvid: String) async throws -> BiliVideo? {
         let data = try await wbiGet("/x/web-interface/wbi/view", params: ["bvid": bvid])
-        try checkCode(data, fallback: "获取 B站视频信息失败")
+        try checkCode(data, fallback: "獲取 B站影片資訊失敗")
         guard let d = data["data"] as? [String: Any] else { return nil }
         let title = stripHTML(d["title"] as? String ?? "")
         let owner = (d["owner"] as? [String: Any])?["name"] as? String ?? ""
@@ -377,7 +377,7 @@ final class BilibiliAPI: ObservableObject {
         return lines.sorted { $0.timeMs < $1.timeMs }
     }
 
-    /// 兼容旧签名：只返回 URL
+    /// 相容舊簽名：只返回 URL
     func playUrl(bvid: String, cid: String? = nil) async throws -> String? {
         try await resolveStream(bvid: bvid, cid: cid).url
     }
@@ -386,7 +386,7 @@ final class BilibiliAPI: ObservableObject {
     private func wbiGet(_ path: String, params: [String: String]) async throws -> [String: Any] {
         let result = try await wbiGetOnce(path, params: params)
         let code = (result["code"] as? Int) ?? 0
-        // 风控 / 签名失效时刷新一次 mixinKey 重试
+        // 風控 / 簽名失效時重新整理一次 mixinKey 重試
         if code == -403 || code == -352 || code == -412 || code == 412 {
             mixinKey = nil
             mixinFetchedAt = nil
@@ -425,10 +425,10 @@ final class BilibiliAPI: ObservableObject {
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 412 {
-            throw BiliError.server("B站触发风控（412），请稍后重试或登录账号")
+            throw BiliError.server("B站觸發風控（412），請稍後重試或登入帳號")
         }
         guard status >= 200, status < 300 else {
-            throw BiliError.server("B站接口返回 HTTP \(status)")
+            throw BiliError.server("B站介面返回 HTTP \(status)")
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw BiliError.badResponse
@@ -444,7 +444,7 @@ final class BilibiliAPI: ObservableObject {
         }
     }
 
-    /// 获取 wbi mixin key（带 30 分钟缓存 + 并发去重，避免并发换源时重复请求 nav）
+    /// 獲取 wbi mixin key（帶 30 分鐘快取 + 併發去重，避免併發換源時重複請求 nav）
     private func getMixinKey() async throws -> String {
         if let cached = mixinKey, let at = mixinFetchedAt, Date().timeIntervalSince(at) < 1800 {
             return cached
@@ -570,8 +570,8 @@ enum BiliError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badURL: return "B站请求地址无效"
-        case .badResponse: return "B站响应解析失败"
+        case .badURL: return "B站請求地址無效"
+        case .badResponse: return "B站響應解析失敗"
         case .server(let msg): return msg
         }
     }

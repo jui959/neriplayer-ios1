@@ -67,11 +67,11 @@ struct LibraryView: View {
                         NeteaseCloudView().environmentObject(app)
                     } label: {
                         LibraryEntryRow(
-                            title: "網易雲雲盤",
+                            title: "網易雲雲端硬碟",
                             subtitle: app.netease.isLoggedIn
-                                ? (app.netease.nickname.map { "\($0) 的雲盤歌曲" }
+                                ? (app.netease.nickname.map { "\($0) 的雲端硬碟歌曲" }
                                    ?? "我上傳到網易雲的歌曲")
-                                : "登入網易雲後查看雲盤歌曲",
+                                : "登入網易雲後檢視雲端硬碟歌曲",
                             systemImage: "icloud.fill",
                             color: .red)
                     }
@@ -264,7 +264,7 @@ struct LibraryView: View {
                                     app.toggleFavoritePlaylist(fav)
                                 } label: {
                                     Image(systemName: "star.fill")
-                                        .foregroundStyle(Color.orange)
+                                        .foregroundStyle(Color.accentColor)
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("取消收藏歌單")
@@ -280,10 +280,10 @@ struct LibraryView: View {
                     }
                 } header: {
                     Label("收藏歌單", systemImage: "star.fill")
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(Color.accentColor)
                 }
 
-                Section("当前队列") {
+                Section("當前佇列") {
                     ForEach(app.queue.indices, id: \.self) { idx in
                         let track = app.queue[idx]
                         HStack {
@@ -326,7 +326,7 @@ struct LibraryView: View {
                     }
                 }
 
-                Section("本地音乐") {
+                Section("本地音樂") {
                     ForEach(app.local.tracks) { track in
                         HStack {
                             Image(systemName: "music.note")
@@ -363,11 +363,11 @@ struct LibraryView: View {
                     Button {
                         showImporter = true
                     } label: {
-                        Label("从「文件」导入音乐", systemImage: "folder.badge.plus")
+                        Label("從「檔案」匯入音樂", systemImage: "folder.badge.plus")
                     }
                 }
             }
-            .navigationTitle("音乐库")
+            .navigationTitle("音樂庫")
             .alert(Text(playlistAlert?.title ?? ""),
                    isPresented: Binding(
                        get: { playlistAlert != nil },
@@ -382,7 +382,7 @@ struct LibraryView: View {
                     playlistAlertText = ""
                 }
             } message: { _ in
-                Text("本地歌單保存在這台裝置，媒體庫「我的歌單」可查看與播放")
+                Text("本地歌單儲存在這臺裝置，媒體庫「我的歌單」可檢視與播放")
             }
             .confirmationDialog(
                 Text("刪除歌單「\(deletingPlaylist?.name ?? "")」？"),
@@ -422,7 +422,7 @@ struct LibraryView: View {
                         }
                     }
                 case .failure(let error):
-                    app.statusMessage = "导入失败：\(error.localizedDescription)"
+                    app.statusMessage = "匯入失敗：\(error.localizedDescription)"
                 }
             }
         }
@@ -474,7 +474,7 @@ struct LibraryView: View {
     }
 }
 
-// MARK: - 音樂庫功能入口列（離線下載 / 聽歌報告 / 網易雲雲盤）
+// MARK: - 音樂庫功能入口列（離線下載 / 聽歌報告 / 網易雲雲端硬碟）
 
 private struct LibraryEntryRow: View {
     let title: String
@@ -707,7 +707,7 @@ struct LocalPlaylistDetailView: View {
                 detailAlertText = ""
             }
         } message: { _ in
-            Text("本地歌單保存在這台裝置")
+            Text("本地歌單儲存在這臺裝置")
         }
         .confirmationDialog(
             Text("刪除歌單「\(playlist?.name ?? "")」？"),

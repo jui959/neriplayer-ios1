@@ -18,7 +18,7 @@ struct DownloadStreamInfo: Sendable {
     let url: String
     /// 實際音源標籤（如「B站音源」換源）；原音源為 nil。
     let sourceLabel: String?
-    /// 實際下載音質標籤（最高音質鏈解析結果，如「超清母带 FLAC」）。
+    /// 實際下載音質標籤（最高音質鏈解析結果，如「超清母帶 FLAC」）。
     let qualityLabel: String?
     /// 試聽片段不可下載完整版，下載器會拒絕。
     let isPreview: Bool
@@ -36,7 +36,7 @@ enum DownloadFailure: LocalizedError {
 
 /// 一首已下載歌曲的 metadata（downloads.json 的一筆）。
 struct DownloadedTrack: Codable, Identifiable, Hashable {
-    /// 原曲目身份（streamUrl/streamUrls 已清除，不保存會過期的串流地址）。
+    /// 原曲目身份（streamUrl/streamUrls 已清除，不儲存會過期的串流地址）。
     var track: Track
     /// Documents/Downloads 內的檔名（不含路徑）。
     var fileName: String
@@ -240,7 +240,7 @@ final class DownloadManager: ObservableObject {
         ensureDirectory()
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: 60)
-        // 與播放相同的 CDN 請求頭（B 站 / YouTube 串流會校验 Referer / UA）。
+        // 與播放相同的 CDN 請求頭（B 站 / YouTube 串流會校驗 Referer / UA）。
         // Cookie 僅在請求當下帶入，不寫入 metadata 或 log。
         if PlaybackHTTP.isBilibiliStream(url: url) {
             request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")

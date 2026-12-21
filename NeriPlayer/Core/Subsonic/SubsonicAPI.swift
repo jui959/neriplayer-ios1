@@ -9,7 +9,7 @@ import Security
 // - Token auth：t = md5(password + salt)，s = 隨機 salt，每次請求重新產生；
 //   密碼本身不送出網路（但帶 t/s 的 URL 等同短期憑證，絕不寫進 log、
 //   不存進 Track / 歌單 / 同步 JSON / 一起聽房間狀態）。
-// - 參數 v=1.16.1、c=NeriPlayer、f=json，端點 {base}/rest/{method}.view。
+// - 引數 v=1.16.1、c=NeriPlayer、f=json，端點 {base}/rest/{method}.view。
 // - 伺服器 URL / 帳號存 UserDefaults（非機密）；密碼只存 Keychain。
 //
 // Track 表示法：channelId = "subsonic"，audioId = 歌曲 id，
@@ -66,15 +66,15 @@ struct SubsonicError: LocalizedError {
         // 對照 Subsonic API 錯誤碼；不回顯伺服器原始訊息（可能含敏感資訊）。
         switch code {
         case 0: return SubsonicError(message: "Subsonic 伺服器回報未知錯誤")
-        case 10: return SubsonicError(message: "Subsonic 請求缺少必要參數")
+        case 10: return SubsonicError(message: "Subsonic 請求缺少必要引數")
         case 20: return SubsonicError(message: "Subsonic API 版本不相容，請更新伺服器")
         case 30: return SubsonicError(message: "Subsonic API 版本不相容，請更新 App")
         case 40: return SubsonicError(message: "Subsonic 帳號或密碼錯誤")
         case 41: return SubsonicError(message: "此帳號不支援 token 登入，請在伺服器改用一般密碼登入")
-        case 50: return SubsonicError(message: "Subsonic 帳號權限不足（伺服器拒絕此操作）")
+        case 50: return SubsonicError(message: "Subsonic 帳號許可權不足（伺服器拒絕此操作）")
         case 60: return SubsonicError(message: "Subsonic 試用期已過（伺服器授權問題）")
         case 70: return SubsonicError(message: "Subsonic 伺服器找不到請求的內容")
-        default: return SubsonicError(message: "Subsonic 伺服器錯誤（代碼 \(code)）")
+        default: return SubsonicError(message: "Subsonic 伺服器錯誤（程式碼 \(code)）")
         }
     }
 }
@@ -193,7 +193,7 @@ final class SubsonicAPI: ObservableObject {
         return components.url
     }
 
-    /// 播放串流 URL（帶 auth）。只在播放 / 投送當下產生，不保存。
+    /// 播放串流 URL（帶 auth）。只在播放 / 投送當下產生，不儲存。
     func streamURL(songId: String) -> URL? {
         var params = ["id": songId, "estimateContentLength": "true"]
         if forceTranscodeMP3 {
@@ -203,7 +203,7 @@ final class SubsonicAPI: ObservableObject {
         return makeURL(method: "stream", params: params)
     }
 
-    /// 封面 URL 快取：salt 每次不同會讓 AsyncImage 因 URL 變化反覆重載，
+    /// 封面 URL 快取：salt 每次不同會讓 AsyncImage 因 URL 變化反覆過載，
     /// 故同一 coverArtId+size 只產生一次（改設定/移除時清空）。
     private var coverURLCache: [String: URL] = [:]
 
@@ -222,7 +222,7 @@ final class SubsonicAPI: ObservableObject {
 
     // MARK: - API
 
-    /// 連線測試（ping），成功回傳 "伺服器類型 版本" 描述。
+    /// 連線測試（ping），成功回傳 "伺服器型別 版本" 描述。
     func ping() async throws -> String {
         let root = try await request(method: "ping")
         let type = root["type"] as? String
@@ -300,7 +300,7 @@ final class SubsonicAPI: ObservableObject {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch {
-            // 不把含 auth 參數的 URL 帶進錯誤訊息
+            // 不把含 auth 引數的 URL 帶進錯誤訊息
             throw SubsonicError(message: "連不上 Subsonic 伺服器（\(serverHostDisplay)）：\(error.localizedDescription)")
         }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>zh-Hant-TW</string>
 	<key>CFBundleDisplayName</key>
 	<string>音理 iOS</string>
 	<key>CFBundleExecutable</key>

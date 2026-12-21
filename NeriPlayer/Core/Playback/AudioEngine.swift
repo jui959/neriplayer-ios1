@@ -16,7 +16,7 @@ final class AudioEngine: NSObject, ObservableObject {
     @Published private(set) var currentTrack: Track?
     /// 目前實際載入的串流 URL（DLNA 投送用；含憑證的 URL 只在本機記憶體，不持久化不 log）
     private(set) var currentStreamURL: String?
-    /// 使用者設定的音量（0...1）。通話降音量只影響實際輸出（effectiveVolume），
+    /// 使用者設定的音量（0...1）。通話降音量隻影響實際輸出（effectiveVolume），
     /// 不覆蓋這個值，通話結束後恢復到使用者原本的音量。
     @Published var volume: Float = 1.0
     /// 通話／Siri／鬧鐘等中斷期間是否自動降低音樂音量（預設開啟）。
@@ -166,9 +166,9 @@ final class AudioEngine: NSObject, ObservableObject {
 
     // MARK: - EQ（尚未接入播放鏈）
     /// 注意：先前版本建立了一個 AVAudioUnitEQ 但從未 attach 到任何 AVAudioEngine，
-    /// AVPlayer 也不經過它，所以 EQ 一直是死代碼、不影響輸出（也不會壓掉人聲）。
+    /// AVPlayer 也不經過它，所以 EQ 一直是死程式碼、不影響輸出（也不會壓掉人聲）。
     /// 已移除該節點避免誤判；eqEnabled 預設關閉、eqBands 預設全 0（平坦），
-    /// 設定頁只保存參數。日後若要用 MTAudioProcessingTap 接入，必須先驗證
+    /// 設定頁只儲存引數。日後若要用 MTAudioProcessingTap 接入，必須先驗證
     /// tap 的聲道數/取樣格式處理正確（處理錯誤會造成聲道抵消、只剩伴奏），
     /// 驗證前不要啟用。
     private func applyEQ() {
@@ -185,7 +185,7 @@ final class AudioEngine: NSObject, ObservableObject {
     }
 
     // MARK: - Playback control
-    /// 加载一首歌；autoplay 为 false 时只准备不自动播放（用于一起听按远端状态对齐）。
+    /// 載入一首歌；autoplay 為 false 時只准備不自動播放（用於一起聽按遠端狀態對齊）。
     func play(track: Track, url: String, autoplay: Bool = true) {
         guard let playerItemURL = URL(string: url), let scheme = playerItemURL.scheme?.lowercased(),
               scheme == "http" || scheme == "https" || scheme == "file" else {
@@ -193,7 +193,7 @@ final class AudioEngine: NSObject, ObservableObject {
             self.player = nil
             self.currentTrack = track
             self.currentStreamURL = nil
-            reportFailure("无效的播放地址")
+            reportFailure("無效的播放地址")
             return
         }
         cleanupPlayerObservers()
@@ -220,14 +220,14 @@ final class AudioEngine: NSObject, ObservableObject {
         }
     }
 
-    /// 构造 AVPlayerItem：
-    /// B 站音频流 CDN（bilivideo.com / bilivideo.cn / mountaintoys.cn / upos-*.akamaized.net）会校验
-    /// `Referer` + 浏览器 `User-Agent`（实测缺任一都返回 403），且 m4s 常返回 `application/octet-stream`、
-    /// 扩展名 .m4s AVFoundation 也不识别。对齐安卓原版 ConditionalHttpDataSourceFactory：
-    /// 注入 Referer / UA / Cookie，并通过 AVURLAsset 选项声明 MP4 MIME 类型。
+    /// 構造 AVPlayerItem：
+    /// B 站音訊流 CDN（bilivideo.com / bilivideo.cn / mountaintoys.cn / upos-*.akamaized.net）會校驗
+    /// `Referer` + 瀏覽器 `User-Agent`（實測缺任一都返回 403），且 m4s 常返回 `application/octet-stream`、
+    /// 副檔名 .m4s AVFoundation 也不識別。對齊安卓原版 ConditionalHttpDataSourceFactory：
+    /// 注入 Referer / UA / Cookie，並透過 AVURLAsset 選項宣告 MP4 MIME 型別。
     private static func makePlayerItem(url: URL) -> AVPlayerItem {
-        // YouTube 音频流（googlevideo.com）：带 Referer/Origin/UA 提高 CDN 兼容性，
-        // 音频为 m4a/AAC（audio/mp4）时 AVFoundation 原生可播。
+        // YouTube 音訊流（googlevideo.com）：帶 Referer/Origin/UA 提高 CDN 相容性，
+        // 音訊為 m4a/AAC（audio/mp4）時 AVFoundation 原生可播。
         if PlaybackHTTP.isYouTubeStream(url: url) {
             let headers: [String: String] = [
                 "Referer": "https://music.youtube.com/",
@@ -325,7 +325,7 @@ final class AudioEngine: NSObject, ObservableObject {
                     if d.isFinite && d > 0 { self.duration = d }
                 }
             } else if item.status == .failed {
-                let msg = item.error?.localizedDescription ?? "无法加载音频"
+                let msg = item.error?.localizedDescription ?? "無法載入音訊"
                 Task { @MainActor in self?.reportFailure(msg) }
             }
         }
@@ -336,7 +336,7 @@ final class AudioEngine: NSObject, ObservableObject {
             queue: .main
         ) { [weak self] note in
             let msg = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
-                ?? "播放中断"
+                ?? "播放中斷"
             Task { @MainActor in self?.reportFailure(msg) }
         }
 
@@ -418,7 +418,7 @@ extension AudioEngine: CXCallObserverDelegate {
     }
 }
 
-/// 播放流请求头判定（对齐安卓原版 ConditionalHttpDataSourceFactory / BiliStreamUrls）
+/// 播放流請求頭判定（對齊安卓原版 ConditionalHttpDataSourceFactory / BiliStreamUrls）
 enum PlaybackHTTP {
     static let browserUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 

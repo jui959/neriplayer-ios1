@@ -18,7 +18,7 @@ struct PlayStatsView: View {
                             .foregroundStyle(.tertiary)
                         Text("還沒有播放紀錄")
                             .font(.headline)
-                        Text("播放歌曲後，這裡會統計今日、本週與總計的播放次數、聆聽時長，以及最常聽的歌手與歌曲。紀錄只保存在這台裝置。")
+                        Text("播放歌曲後，這裡會統計今日、本週與總計的播放次數、聆聽時長，以及最常聽的歌手與歌曲。紀錄只儲存在這臺裝置。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)

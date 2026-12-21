@@ -36,7 +36,7 @@ struct PlayStatsSummary: Equatable {
     var listenedMs: Int64 = 0
 }
 
-/// 排行項目（歌手或歌曲）。
+/// 排行專案（歌手或歌曲）。
 struct PlayStatsRankItem: Identifiable, Equatable {
     var id: String
     var title: String
@@ -73,7 +73,7 @@ final class PlayStatsManager: ObservableObject {
 
     /// 播放位置心跳：由 AppCoordinator 在 engine.currentTime 變化時呼叫。
     /// - 換歌（stableKey 變化）且正在播放 → 建立新紀錄；
-    /// - 同一首歌位置由接近結尾跳回開頭（單曲循環 / 播完重播）→ 視為新的一次播放；
+    /// - 同一首歌位置由接近結尾跳回開頭（單曲迴圈 / 播完重播）→ 視為新的一次播放；
     /// - 位置小幅前進 → 累計聆聽時長；暫停（位置不動）與 seek（大幅跳躍）不計。
     func heartbeat(track: Track?, positionSeconds: Double, isPlaying: Bool,
                    durationSeconds: Double) {
@@ -98,7 +98,7 @@ final class PlayStatsManager: ObservableObject {
         let delta = positionSeconds - last
         lastPositionSeconds = positionSeconds
 
-        // 單曲循環 / 重播：位置從接近結尾回到開頭附近，算新的一次播放。
+        // 單曲迴圈 / 重播：位置從接近結尾回到開頭附近，算新的一次播放。
         let nearEnd = durationSeconds > 10 && last >= durationSeconds - 5
         if delta < -1, nearEnd, positionSeconds < 5 {
             persistIfNeeded(force: true)
@@ -151,7 +151,7 @@ final class PlayStatsManager: ObservableObject {
     private func addListened(milliseconds: Int64) {
         guard let recordId = sessionRecordId,
               let idx = records.lastIndex(where: { $0.id == recordId }) else { return }
-        // 直接改陣列元素會觸發 @Published；累計達 5 秒才發布一次，統計頁不需秒級刷新。
+        // 直接改陣列元素會觸發 @Published；累計達 5 秒才發布一次，統計頁不需秒級重新整理。
         // 未發布的增量先存在 session 暫存裡（見 pendingListenedMs）。
         pendingListenedMs += milliseconds
         let current = records[idx].listenedMs + pendingListenedMs

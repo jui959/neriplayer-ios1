@@ -12,7 +12,7 @@ import Darwin
 //   失敗原因顯示給使用者（B站需 Referer、YouTube 連結綁 IP、網易雲連結
 //   有時效/防盜鏈、本地檔案 renderer 無法存取）。
 // - 一起聽房間內禁用投送（UI 層擋下並註明只投本機），避免本機與房間不同步。
-// - 需 Info.plist 的 NSLocalNetworkUsageDescription；首次搜尋會跳區網權限詢問。
+// - 需 Info.plist 的 NSLocalNetworkUsageDescription；首次搜尋會跳區網許可權詢問。
 
 struct DLNADevice: Identifiable, Equatable {
     let id: String          // UDN
@@ -76,7 +76,7 @@ final class DLNACaster: ObservableObject {
     }
 
     /// UDP M-SEARCH，收集約 3 秒內的回應 LOCATION。用 POSIX socket：
-    /// NWConnection 對 multicast 發送 + unicast 回應接收不穩定。
+    /// NWConnection 對 multicast 傳送 + unicast 回應接收不穩定。
     private nonisolated static func ssdpSearch() async -> [URL] {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -257,7 +257,7 @@ final class DLNACaster: ObservableObject {
             transportState = state
             if state == "STOPPED" || state == "NO_MEDIA_PRESENT" {
                 // renderer 自己播完/停了：保留 isCasting 讓使用者可重播，
-                // 但停止輪詢避免無謂請求；按 Play 會再刷新。
+                // 但停止輪詢避免無謂請求；按 Play 會再重新整理。
                 if positionSeconds > 0, durationSeconds > 0,
                    positionSeconds >= durationSeconds - 2 {
                     pollTask?.cancel()
@@ -350,7 +350,7 @@ final class DLNACaster: ObservableObject {
     }
 
     private static func xmlValue(_ xml: String, tag: String) -> String? {
-        // 容忍命名空間前綴：找 <...:tag> 或 <tag>
+        // 容忍名稱空間字首：找 <...:tag> 或 <tag>
         guard let openRange = xml.range(of: ":\(tag)>") ?? xml.range(of: "<\(tag)>") else {
             return nil
         }

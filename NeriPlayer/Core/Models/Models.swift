@@ -1,8 +1,8 @@
 import Foundation
 
 // MARK: - Track
-/// 对齐原版 NeriPlayer 的 `ListenTogetherTrack`（modules/model/.../track/ListenTogetherTrack.kt）。
-/// 必填字段：stableKey / channelId / audioId / name / artist。
+/// 對齊原版 NeriPlayer 的 `ListenTogetherTrack`（modules/model/.../track/ListenTogetherTrack.kt）。
+/// 必填欄位：stableKey / channelId / audioId / name / artist。
 struct Track: Codable, Equatable, Identifiable, Hashable, Sendable {
     var stableKey: String
     var channelId: String
@@ -35,7 +35,7 @@ struct Track: Codable, Equatable, Identifiable, Hashable, Sendable {
         self.artist = artist
     }
 
-    /// 宽松解码：服务端字段缺失或类型偏差（如 durationMs 为浮点/字符串）时不至于整条状态解码失败。
+    /// 寬鬆解碼：服務端欄位缺失或型別偏差（如 durationMs 為浮點/字串）時不至於整條狀態解碼失敗。
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let ch = (try? c.decode(String.self, forKey: .channelId)) ?? ""
@@ -59,7 +59,7 @@ struct Track: Codable, Equatable, Identifiable, Hashable, Sendable {
             : sk
     }
 
-    /// 兼容 Int / Double / 数字字符串的整数字段解码。
+    /// 相容 Int / Double / 數字字串的整數字段解碼。
     static func flexInt64<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int64? {
         if let v = try? c.decodeIfPresent(Int64.self, forKey: key) { return v }
         if let d = try? c.decodeIfPresent(Double.self, forKey: key) { return Int64(d) }
@@ -71,7 +71,7 @@ struct Track: Codable, Equatable, Identifiable, Hashable, Sendable {
         Double(durationMs ?? 0) / 1000.0
     }
 
-    /// 对齐原版 `listenTogetherTrackKey()`：
+    /// 對齊原版 `listenTogetherTrackKey()`：
     /// - bilibili: `bilibili:{bvid}:{cid}`
     /// - youtubeMusic: `youtubeMusic:{id}:{playlistContextId}`
     /// - 其他: `{channelId}:{audioId}`
@@ -94,7 +94,7 @@ struct Track: Codable, Equatable, Identifiable, Hashable, Sendable {
         }
     }
 
-    /// 网易云曲目
+    /// 網易雲曲目
     static func netease(id: String, name: String, artist: String, album: String? = nil,
                         durationMs: Int? = nil, coverUrl: String? = nil,
                         streamUrl: String? = nil) -> Track {
@@ -113,7 +113,7 @@ struct Track: Codable, Equatable, Identifiable, Hashable, Sendable {
         return t
     }
 
-    /// Bilibili 曲目：audioId = bvid，subAudioId = cid（解析播放地址时补全并重算 stableKey）。
+    /// Bilibili 曲目：audioId = bvid，subAudioId = cid（解析播放地址時補全並重算 stableKey）。
     static func bilibili(bvid: String, cid: String? = nil, name: String, artist: String,
                          coverUrl: String? = nil, durationMs: Int? = nil) -> Track {
         var t = Track(
@@ -252,14 +252,14 @@ struct Member: Codable, Equatable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         userUuid = (try? c.decode(String.self, forKey: .userUuid)) ?? ""
         userId = try? c.decodeIfPresent(String.self, forKey: .userId)
-        nickname = (try? c.decode(String.self, forKey: .nickname)) ?? "听众"
+        nickname = (try? c.decode(String.self, forKey: .nickname)) ?? "聽眾"
         role = (try? c.decode(String.self, forKey: .role)) ?? "listener"
         joinedAt = Track.flexInt64(c, .joinedAt)
     }
 }
 
 // MARK: - Room state
-/// 对齐原版 `ListenTogetherRoomState`（schemaVersion 2）。
+/// 對齊原版 `ListenTogetherRoomState`（schemaVersion 2）。
 struct RoomState: Codable, Equatable {
     var roomId: String?
     var version: Int?
@@ -284,7 +284,7 @@ struct RoomState: Codable, Equatable {
         case controllerOfflineSince, roomStatus, closedReason, updatedAt
     }
 
-    /// 宽松解码：任一子字段异常都不影响房间其余状态（成员/队列/播放进度）可用。
+    /// 寬鬆解碼：任一子欄位異常都不影響房間其餘狀態（成員/佇列/播放進度）可用。
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         roomId = try? c.decodeIfPresent(String.self, forKey: .roomId)
@@ -313,7 +313,7 @@ struct RoomState: Codable, Equatable {
         return nil
     }
 
-    /// 根据播放状态与服务器时间（毫秒）计算当前应处的位置。
+    /// 根據播放狀態與伺服器時間（毫秒）計算當前應處的位置。
     func estimatedPositionMs(serverNowMs: Int64) -> Int64 {
         guard let p = playback else { return 0 }
         if p.state == "playing" {
@@ -339,7 +339,7 @@ struct InitialSnapshot: Codable {
 }
 
 // MARK: - HTTP responses
-/// 宽松解码：即使 `state` 解析失败也能拿到 roomId / token / wsUrl / joinSecret 等关键字段。
+/// 寬鬆解碼：即使 `state` 解析失敗也能拿到 roomId / token / wsUrl / joinSecret 等關鍵欄位。
 struct RoomResponse: Decodable {
     var ok: Bool
     var roomId: String?
@@ -411,10 +411,10 @@ enum SourceRegistry {
 
     static func displayName(_ id: String) -> String {
         switch id {
-        case neteaseId:      return "网易云音乐"
-        case bilibiliId:     return "哔哩哔哩"
+        case neteaseId:      return "網易雲音樂"
+        case bilibiliId:     return "嗶哩嗶哩"
         case youtubeMusicId: return "YouTube Music"
-        case localId:        return "本地音乐"
+        case localId:        return "本地音樂"
         case spotifyId:      return "Spotify"
         default:             return id
         }

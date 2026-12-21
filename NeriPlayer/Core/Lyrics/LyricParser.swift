@@ -127,7 +127,7 @@ enum LyricParser {
     }
 
     /// 掃描 `(startMs,durationMs,flag)` 標記，標記後的文字（到下一個標記前）
-    /// 就是該逐字段。文字可含括號（如 "Hello (world)"），只認純數字標記。
+    /// 就是該逐欄位。文字可含括號（如 "Hello (world)"），只認純數字標記。
     private static func parseYRCWords(_ body: String) -> [LyricWord] {
         var markers: [(startMs: Int64, durationMs: Int64, textStart: String.Index, markerStart: String.Index)] = []
         var i = body.startIndex
@@ -200,7 +200,7 @@ enum LyricParser {
                 if let close = body[i...].firstIndex(of: ")") {
                     let content = String(body[body.index(after: i)..<close])
                     let parts = content.split(separator: ",")
-                    // 括號內是純數字時間參數時整段跳過；否則視為舊格式 (字,offset,duration)
+                    // 括號內是純數字時間引數時整段跳過；否則視為舊格式 (字,offset,duration)
                     let isTiming = parts.count >= 2 && parts.allSatisfy {
                         Int64($0.trimmingCharacters(in: .whitespaces)) != nil
                     }

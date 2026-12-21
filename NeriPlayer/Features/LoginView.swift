@@ -4,16 +4,16 @@ import CoreImage
 struct LoginView: View {
     @EnvironmentObject var app: AppCoordinator
     @Environment(\.dismiss) private var dismiss
-    @State private var tab = 0 // 0 扫码 / 1 网页 / 2 Cookie
+    @State private var tab = 0 // 0 掃描 / 1 網頁 / 2 Cookie
     @State private var message = ""
 
-    // 扫码
+    // 掃描
     @State private var qrKey = ""
     @State private var qrImage: UIImage?
-    @State private var qrStatus = "准备中…"
+    @State private var qrStatus = "準備中…"
     @State private var qrTask: Task<Void, Never>?
 
-    // 网页登录
+    // 網頁登入
     @State private var webReload = 0
     @State private var webLoading = true
     @State private var webError: String?
@@ -27,9 +27,9 @@ struct LoginView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("登录方式", selection: $tab) {
-                    Text("扫码登录").tag(0)
-                    Text("网页登录").tag(1)
+                Picker("登入方式", selection: $tab) {
+                    Text("掃描登入").tag(0)
+                    Text("網頁登入").tag(1)
                     Text("Cookie").tag(2)
                 }
                 .pickerStyle(.segmented)
@@ -49,13 +49,13 @@ struct LoginView: View {
                 if !message.isEmpty {
                     Text(message)
                         .font(.caption)
-                        .foregroundStyle(message.contains("失败") ? Color.red : Color.secondary)
+                        .foregroundStyle(message.contains("失敗") ? Color.red : Color.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                         .padding(.vertical, 8)
                 }
             }
-            .navigationTitle("登录网易云")
+            .navigationTitle("登入網易雲")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -78,10 +78,10 @@ struct LoginView: View {
         .swipeBackToDismiss()
     }
 
-    // MARK: - 扫码登录
+    // MARK: - 掃描登入
     private var qrTab: some View {
         VStack(spacing: 14) {
-            Text("用手机网易云音乐 App 扫码登录")
+            Text("用手機網易雲音樂 App 掃描登入")
                 .font(.headline)
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -103,11 +103,11 @@ struct LoginView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
-            Button("刷新二维码") {
+            Button("重新整理QR Code") {
                 Task { await prepareQR() }
             }
             .buttonStyle(.bordered)
-            Text("二维码登录由网易云官方接口提供；若提示风控受限，请改用「网页登录」。")
+            Text("QR Code登入由網易雲官方介面提供；若提示風控受限，請改用「網頁登入」。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
@@ -117,19 +117,19 @@ struct LoginView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    // MARK: - 网页登录
+    // MARK: - 網頁登入
     private var webTab: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "lock.shield")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("在下方网易云网页里用手机号验证码登录，成功后自动完成")
+                Text("在下方網易雲網頁裡用手機號驗證碼登入，成功後自動完成")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                 Spacer(minLength: 4)
-                Button("重新加载") { webReload += 1 }
+                Button("重新載入") { webReload += 1 }
                     .font(.caption)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -151,7 +151,7 @@ struct LoginView: View {
                 if webVerifying {
                     VStack(spacing: 8) {
                         ProgressView()
-                        Text("检测到登录信息，正在校验账号…")
+                        Text("檢測到登入資訊，正在校驗帳號…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -160,7 +160,7 @@ struct LoginView: View {
                 } else if webLoading {
                     VStack(spacing: 8) {
                         ProgressView()
-                        Text("正在打开网易云登录页…")
+                        Text("正在開啟網易雲登入頁…")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -178,7 +178,7 @@ struct LoginView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                        Button("重新加载") {
+                        Button("重新載入") {
                             webError = nil
                             webReload += 1
                         }
@@ -191,7 +191,7 @@ struct LoginView: View {
                 Button {
                     Task { await manualCheckWebCookie() }
                 } label: {
-                    Label("已登录？点此检测", systemImage: "checkmark.circle")
+                    Label("已登入？點此檢測", systemImage: "checkmark.circle")
                         .font(.caption.weight(.medium))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -203,12 +203,12 @@ struct LoginView: View {
         }
     }
 
-    // MARK: - Cookie 粘贴
+    // MARK: - Cookie 貼上
     private var cookieTab: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("粘贴网易云 Cookie")
+            Text("貼上網易雲 Cookie")
                 .font(.headline)
-            Text("可粘贴完整 Cookie（如 `MUSIC_U=xxx; __csrf=xxx`），也可以只粘贴 MUSIC_U 的值。")
+            Text("可貼上完整 Cookie（如 `MUSIC_U=xxx; __csrf=xxx`），也可以只貼上 MUSIC_U 的值。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ZStack(alignment: .topLeading) {
@@ -233,14 +233,14 @@ struct LoginView: View {
             } label: {
                 HStack {
                     if cookieBusy { ProgressView().tint(.white) }
-                    Text(cookieBusy ? "正在验证账号…" : "保存并登录")
+                    Text(cookieBusy ? "正在驗證帳號…" : "儲存並登入")
                 }
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(cookieBusy || cookieInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-            Text("获取方式：电脑浏览器打开 music.163.com 登录，在开发者工具 Network 中复制请求头里的 Cookie；或在「网页登录」中用手机验证码登录。")
+            Text("獲取方式：電腦瀏覽器開啟 music.163.com 登入，在開發者工具 Network 中複製請求頭裡的 Cookie；或在「網頁登入」中用手機驗證碼登入。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             Spacer()
@@ -251,22 +251,22 @@ struct LoginView: View {
     // MARK: - Actions
     private func prepareQR() async {
         qrTask?.cancel()
-        qrStatus = "获取二维码…"
+        qrStatus = "獲取QR Code…"
         qrImage = nil
         do {
             let key = try await app.netease.requestQRCodeKey()
             qrKey = key
             qrImage = generateQR(from: "https://music.163.com/login?codekey=\(key)")
-            qrStatus = "请用网易云音乐 App 扫描二维码"
+            qrStatus = "請用網易雲音樂 App 掃描QR Code"
             startQRPolling(key: key)
         } catch {
-            qrStatus = "获取二维码失败：\(error.localizedDescription)"
+            qrStatus = "獲取QR Code失敗：\(error.localizedDescription)"
         }
     }
 
     private func startQRPolling(key: String) {
         qrTask = Task {
-            for _ in 0..<90 { // 最多约 3 分钟
+            for _ in 0..<90 { // 最多約 3 分鐘
                 if Task.isCancelled { return }
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 if Task.isCancelled { return }
@@ -275,32 +275,32 @@ struct LoginView: View {
                     if Task.isCancelled { return }
                     switch result {
                     case .waiting:
-                        if qrStatus != "已扫码，请在手机上确认登录" {
-                            qrStatus = "等待扫码 / 在手机上确认…"
+                        if qrStatus != "已掃描，請在手機上確認登入" {
+                            qrStatus = "等待掃描 / 在手機上確認…"
                         }
                     case .success(let cookie, _, _):
-                        qrStatus = "扫码成功，正在校验账号…"
+                        qrStatus = "掃描成功，正在校驗帳號…"
                         let ok = await app.netease.loginWithCookie(cookie)
                         if ok {
-                            qrStatus = "登录成功"
-                            message = "已登录网易云：\(app.netease.nickname ?? "账号")"
+                            qrStatus = "登入成功"
+                            message = "已登入網易雲：\(app.netease.nickname ?? "帳號")"
                             try? await Task.sleep(nanoseconds: 500_000_000)
                             dismiss()
                         } else {
-                            qrStatus = "账号校验失败，请刷新二维码重试"
-                            message = "登录失败：Cookie 校验未通过"
+                            qrStatus = "帳號校驗失敗，請重新整理QR Code重試"
+                            message = "登入失敗：Cookie 校驗未透過"
                         }
                         return
                     case .expired:
-                        qrStatus = "二维码已过期，请点击「刷新二维码」"
+                        qrStatus = "QR Code已過期，請點選「重新整理QR Code」"
                         return
                     case .failed(let msg):
                         qrStatus = msg
-                        message = "登录失败：\(msg)"
+                        message = "登入失敗：\(msg)"
                         return
                     }
                 } catch {
-                    qrStatus = "轮询失败：\(error.localizedDescription)"
+                    qrStatus = "輪詢失敗：\(error.localizedDescription)"
                 }
             }
         }
@@ -310,16 +310,16 @@ struct LoginView: View {
         guard !webVerifying else { return }
         if webVerifiedCookie == cookie { return }
         webVerifying = true
-        message = "检测到登录信息，正在验证账号…"
+        message = "檢測到登入資訊，正在驗證帳號…"
         let ok = await app.netease.loginWithCookie(cookie)
         webVerifying = false
         if ok {
             webVerifiedCookie = cookie
-            message = "登录成功：\(app.netease.nickname ?? "网易云账号")"
+            message = "登入成功：\(app.netease.nickname ?? "網易雲帳號")"
             try? await Task.sleep(nanoseconds: 500_000_000)
             dismiss()
         } else {
-            message = "登录失败：网页中的 Cookie 未能通过校验，请重新登录"
+            message = "登入失敗：網頁中的 Cookie 未能透過校驗，請重新登入"
         }
     }
 
@@ -327,7 +327,7 @@ struct LoginView: View {
         if let cookie = await NeteaseWebCookieReader.readLoginCookie() {
             await verifyWebCookie(cookie)
         } else {
-            message = "还没有检测到网易云登录 Cookie，请先在下方网页完成登录"
+            message = "還沒有檢測到網易雲登入 Cookie，請先在下方網頁完成登入"
         }
     }
 
@@ -335,19 +335,19 @@ struct LoginView: View {
         let text = cookieInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         cookieBusy = true
-        message = "正在验证账号…"
+        message = "正在驗證帳號…"
         let ok = await app.netease.loginWithCookie(text)
         cookieBusy = false
         if ok {
-            message = "登录成功：\(app.netease.nickname ?? "网易云账号")"
+            message = "登入成功：\(app.netease.nickname ?? "網易雲帳號")"
             try? await Task.sleep(nanoseconds: 500_000_000)
             dismiss()
         } else {
-            message = "登录失败：Cookie 无效或已过期（需要包含有效的 MUSIC_U）"
+            message = "登入失敗：Cookie 無效或已過期（需要包含有效的 MUSIC_U）"
         }
     }
 
-    /// 用 Core Image 生成二维码（零第三方依赖）
+    /// 用 Core Image 生成QR Code（零第三方依賴）
     private func generateQR(from string: String) -> UIImage? {
         guard let data = string.data(using: .utf8),
               let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }

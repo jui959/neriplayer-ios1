@@ -7,7 +7,7 @@ extension Notification.Name {
 }
 
 /// 讓非 SwiftUI 入口（CarPlay scene delegate、PiP delegate）取得同一個
-/// AppCoordinator 實例，而不改動既有的 @StateObject 注入結構。
+/// AppCoordinator 例項，而不改動既有的 @StateObject 注入結構。
 /// 由 NeriPlayerApp 在 ContentView onAppear 時註冊。
 @MainActor
 final class AppCoordinatorRegistry {
