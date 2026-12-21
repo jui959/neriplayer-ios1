@@ -1,4 +1,50 @@
 import SwiftUI
+import UIKit
+
+/// 點輸入框以外的地方收鍵盤。全域手勢掛在 window 上，
+/// 不攔截觸摸（cancelsTouchesInView = false），按鈕照常觸發；
+/// 點在輸入框本身時不收，避免鍵盤開不起來。
+private final class KeyboardDismissTap: NSObject, UIGestureRecognizerDelegate {
+    static let shared = KeyboardDismissTap()
+    private var installed = false
+
+    func install() {
+        guard !installed else { return }
+        DispatchQueue.main.async {
+            guard let window = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .flatMap({ $0.windows })
+                .first(where: { $0.isKeyWindow }) else { return }
+            let tap = UITapGestureRecognizer(target: self, action: #selector(self.dismissKeyboard))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            window.addGestureRecognizer(tap)
+            self.installed = true
+        }
+    }
+
+    @objc private func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldReceive touch: UITouch) -> Bool {
+        var view = touch.view
+        while let current = view {
+            if current is UITextField || current is UITextView || current is UISearchBar {
+                return false
+            }
+            view = current.superview
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+}
 
 struct ContentView: View {
     @EnvironmentObject var app: AppCoordinator
@@ -37,6 +83,8 @@ struct ContentView: View {
             .tabItem { Label("设置", systemImage: "gearshape") }
             .tag(4)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .onAppear { KeyboardDismissTap.shared.install() }
         .fullScreenCover(isPresented: $showPlayer) {
             PlayerView().environmentObject(app)
         }
