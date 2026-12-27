@@ -329,7 +329,9 @@ final class BilibiliAPI: ObservableObject {
         let duration = parseDuration(d["duration"])
         let realBvid = d["bvid"] as? String ?? bvid
         return BiliVideo(bvid: realBvid, name: title, author: owner,
-                         coverUrl: cover, durationSeconds: duration)
+                         coverUrl: cover, durationSeconds: duration,
+                         description: stripHTML(d["desc"] as? String ?? ""),
+                         playCount: ((d["stat"] as? [String: Any])?["view"] as? NSNumber)?.intValue)
     }
 
     // MARK: - CC 字幕（當歌詞用）
@@ -521,7 +523,10 @@ final class BilibiliAPI: ObservableObject {
         if let c = cover, c.hasPrefix("//") { cover = "https:" + c }
         let durationSeconds = parseDuration(dict["duration"])
         return BiliVideo(bvid: bvid, name: title, author: author,
-                         coverUrl: cover, durationSeconds: durationSeconds)
+                         coverUrl: cover, durationSeconds: durationSeconds,
+                         description: stripHTML(dict["description"] as? String ?? ""),
+                         tags: dict["tag"] as? String,
+                         playCount: (dict["play"] as? NSNumber)?.intValue)
     }
 
     private func parseDuration(_ value: Any?) -> Int? {
@@ -553,6 +558,11 @@ struct BiliVideo: Identifiable, Hashable, Sendable {
     let author: String
     let coverUrl: String?
     let durationSeconds: Int?
+    /// 搜尋結果簡介 / 標籤（歌手驗證用；舊版直接丟棄，歌手只在簡介的
+    /// 原曲上傳因此被誤殺）與播放量（同分排序用）。
+    var description: String? = nil
+    var tags: String? = nil
+    var playCount: Int? = nil
 
     var id: String { bvid }
 

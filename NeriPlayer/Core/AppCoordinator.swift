@@ -1388,6 +1388,10 @@ final class AppCoordinator: ObservableObject {
         if !firstArtist.isEmpty {
             add("\(name) \(firstArtist)")
             add("\(core) \(firstArtist)")
+            for alias in AutoSourceSwitch.artistAliases(for: firstArtist)
+            where alias != firstArtist {
+                add("\(core) \(alias)")
+            }
         }
         add(core)
         add(name)
@@ -1397,7 +1401,7 @@ final class AppCoordinator: ObservableObject {
         }
         add(chineseVariant(core, transform: "Hans-Hant"))
         add(chineseVariant(core, transform: "Hant-Hans"))
-        return Array(queries.prefix(6))
+        return Array(queries.prefix(8))
     }
 
     private static func chineseVariant(_ text: String, transform: String) -> String {
@@ -1489,7 +1493,7 @@ final class AppCoordinator: ObservableObject {
     /// 歌手欄位拆成多位（分隔符涵蓋各來源格式：/ ／ 、 & ， | · •，
     /// 以及 feat./ft./featuring 之後的客串歌手）。
     private static func splitArtistNames(_ artist: String) -> [String] {
-        let separators = CharacterSet(charactersIn: "/／、,&，|·•")
+        let separators = CharacterSet(charactersIn: "/／、,&，|·•×✕")
         return artist.components(separatedBy: separators).flatMap { part -> [String] in
             var names = [part]
             for marker in [" feat.", " feat ", " ft.", " ft ", " featuring "] {
@@ -1515,7 +1519,10 @@ final class AppCoordinator: ObservableObject {
     /// 互相包含只在較短一方 ≥4 字時算（避免 "Lin" 命中 "Linda" 這種誤配，
     /// 也容忍 "The Beatles" / "Beatles" 之類前後綴差異）。
     private static func artistMatches(originArtist: String, candidateArtists: [String]) -> Bool {
+        // 歌手別名展開（EggPlantEgg = 茄子蛋、Jay Chou = 周杰倫…）：
+        // Spotify 英文名對網易雲/Spotify 中文名才命中得了。
         let originNames = splitArtistNames(originArtist)
+            .flatMap { AutoSourceSwitch.artistAliases(for: $0) }
             .map { normalizeForMatch($0) }
             .filter { $0.count >= 2 }
         guard !originNames.isEmpty else { return false }
@@ -2470,8 +2477,12 @@ final class AppCoordinator: ObservableObject {
             }
         }
 
-        let queries = AutoSourceSwitch.buildQueries(for: track)
+        var queries = AutoSourceSwitch.buildQueries(for: track)
         guard !queries.isEmpty else { return nil }
+        // 舊版每組查詢都加「無損」，官方 MV / 一般原曲上傳被排序擠出
+        // 第一頁而找不到；現在以原查詢（含簡體/別名變體）為主，
+        // 只多加一組無損查詢找高音質上傳。
+        queries.append("\(queries[0]) 無損")
         statusMessage = "網易雲無完整音源，正在自動匹配 B 站音源…"
         let durationFilter = AutoSourceSwitch.durationFilter(durationMs: track.durationMs)
 
@@ -2482,7 +2493,7 @@ final class AppCoordinator: ObservableObject {
             for (idx, query) in queries.enumerated() {
                 group.addTask { [weak self] in
                     guard let self else { return (idx, []) }
-                    let list = await self.rankedBiliCandidates(query: "\(query) 無損",
+                    let list = await self.rankedBiliCandidates(query: query,
                                                                track: track,
                                                                durationFilter: durationFilter)
                     return (idx, list)
@@ -2501,10 +2512,13 @@ final class AppCoordinator: ObservableObject {
         guard !rankedAll.isEmpty else { return nil }
         rankedAll.sort { a, b in
             let scoreA = AutoSourceSwitch.score(track: track, title: a.name, author: a.author,
-                                                durationSec: a.durationSeconds ?? 0)
+                                                durationSec: a.durationSeconds ?? 0,
+                                                extraText: "\(a.description ?? "") \(a.tags ?? "")")
             let scoreB = AutoSourceSwitch.score(track: track, title: b.name, author: b.author,
-                                                durationSec: b.durationSeconds ?? 0)
-            return scoreA > scoreB
+                                                durationSec: b.durationSeconds ?? 0,
+                                                extraText: "\(b.description ?? "") \(b.tags ?? "")")
+            if scoreA != scoreB { return scoreA > scoreB }
+            return (a.playCount ?? 0) > (b.playCount ?? 0)
         }
         let pending = rankedAll.filter { !visited.contains($0.bvid) }
         guard !pending.isEmpty else { return nil }
@@ -2557,20 +2571,29 @@ final class AppCoordinator: ObservableObject {
         }
         var items: [BiliVideo] = []
         do {
-            items = try await bilibili.search(keyword: query, page: 1, pageSize: 20, duration: durationFilter)
+            // pageSize 50（實測 API 接受）：冷門歌原曲常排在 20 名之後，
+            // 只看第一頁 20 筆會被翻唱/鋼琴版擠掉。
+            items = try await bilibili.search(keyword: query, page: 1, pageSize: 50, duration: durationFilter)
         } catch is CancellationError {
             return []
         } catch {
             items = []
         }
-        if items.isEmpty && durationFilter != 0 {
-            items = (try? await bilibili.search(keyword: query, page: 1, pageSize: 20, duration: 0)) ?? []
+        var ranked = AutoSourceSwitch.rankCandidates(items, for: track)
+        if ranked.isEmpty && durationFilter != 0 {
+            // 時長篩選把候選全擋掉時（官方 MV 較長）改用不限時長重搜；
+            // 舊版只在結果全空時才重搜，全部被拒絕就直接放棄。
+            let retry = (try? await bilibili.search(keyword: query, page: 1, pageSize: 50, duration: 0)) ?? []
+            if !retry.isEmpty {
+                items = retry
+                ranked = AutoSourceSwitch.rankCandidates(items, for: track)
+            }
         }
         if !items.isEmpty {
             if biliSearchCache.count > 60 { biliSearchCache.removeAll() }
             biliSearchCache[cacheKey] = (items: items, at: Date())
         }
-        return AutoSourceSwitch.rankCandidates(items, for: track)
+        return ranked
     }
 
     private func cachedAutoBiliAudio(key: String, bvid: String) -> ResolvedAudio? {
@@ -3025,17 +3048,20 @@ final class AppCoordinator: ObservableObject {
             recordLikedOrigin(converted: track, spotifyItem: item)
             return track
         }
-        // B站備援：多組查詢彙整去重，只接受通過原曲硬門檻者
-        // （標題含完整歌名 + 歌手、非變體版、時長差 ≤15 秒）。
+        // B站備援：多組查詢彙整去重（含簡體/歌手別名變體、pageSize 50），
+        // 只接受通過原曲硬門檻者（核心歌名 + 歌手命中、非變體版、
+        // 時長差 ≤15 秒或官方 MV 降級層）。
         var seenBvid: Set<String> = []
         var candidates: [BiliVideo] = []
-        let firstArtist = item.artists.first ?? ""
-        for keyword in ["\(item.name) \(firstArtist)",
-                        "\(firstArtist) \(item.name)",
-                        item.name] {
+        let probe = Track.spotify(id: item.id, name: item.name,
+                                  artist: item.artistText, album: item.album,
+                                  durationMs: item.durationMs,
+                                  coverUrl: item.coverUrl,
+                                  previewUrl: item.previewUrl)
+        for keyword in AutoSourceSwitch.buildQueries(for: probe) {
             let trimmed = keyword.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { continue }
-            if let videos = try? await bilibili.search(keyword: trimmed, page: 1, pageSize: 20) {
+            if let videos = try? await bilibili.search(keyword: trimmed, page: 1, pageSize: 50) {
                 for video in videos where seenBvid.insert(video.bvid).inserted {
                     candidates.append(video)
                 }
@@ -3044,7 +3070,11 @@ final class AppCoordinator: ObservableObject {
         let scored = candidates
             .map { (video: $0, score: biliMatchScore($0, item: item)) }
             .filter { $0.score >= AutoSourceSwitch.minAcceptScore }
-        if let best = scored.max(by: { $0.score < $1.score })?.video {
+            .sorted {
+                if $0.score != $1.score { return $0.score > $1.score }
+                return ($0.video.playCount ?? 0) > ($1.video.playCount ?? 0)
+            }
+        if let best = scored.first?.video {
             var track = best.track
             track.coverUrl = item.coverUrl ?? best.coverUrl
             recordLikedOrigin(converted: track, spotifyItem: item)
@@ -3125,7 +3155,8 @@ final class AppCoordinator: ObservableObject {
                                   previewUrl: item.previewUrl)
         return AutoSourceSwitch.score(track: track, title: video.name,
                                       author: video.author,
-                                      durationSec: video.durationSeconds ?? 0)
+                                      durationSec: video.durationSeconds ?? 0,
+                                      extraText: "\(video.description ?? "") \(video.tags ?? "")")
     }
 
     /// 比對用正規化：簡體→繁體（兩邊都轉，簡繁差異消失）、
@@ -3135,6 +3166,10 @@ final class AppCoordinator: ObservableObject {
         for transform in ["Hans-Hant", "Fullwidth-Halfwidth", "Latin-ASCII"] {
             result = applyICUTransform(result, transform: transform)
         }
+        result = result
+            .replacingOccurrences(of: "妳", with: "你")
+            .replacingOccurrences(of: "ㄧ", with: "一")
+            .replacingOccurrences(of: "擱", with: "閣")
         return result.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .joined()

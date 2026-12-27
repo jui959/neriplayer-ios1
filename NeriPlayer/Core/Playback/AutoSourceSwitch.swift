@@ -29,16 +29,112 @@ enum AutoSourceSwitch {
 
     // MARK: - 查詢與時長篩選
 
-    /// 原版 buildNeteaseAutoSourceQueries：`歌名 歌手`、`歌手 歌名`、`歌名`，去重並規範化空白。
+    /// B 站查詢組：`歌名 歌手`、`歌手 歌名`、`歌名`，再加簡體變體
+    /// （B 站標題多簡體，繁體查詢雖能搜到但排序較差、冷門歌容易被擠出
+    /// 第一頁）與歌手別名變體（EggPlantEgg → 茄子蛋、Jay Chou → 周杰倫）。
+    /// 去重並規範化空白。
     static func buildQueries(for track: Track) -> [String] {
-        let title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = coreTitle(track.name)
         let artist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstArtist = artistNames(track.artist).first ?? artist
+        var raws = ["\(title) \(firstArtist)", "\(firstArtist) \(title)", title]
+        for alias in artistAliases(for: firstArtist) where alias != firstArtist {
+            raws.append("\(title) \(alias)")
+        }
+        raws.append(simplified("\(title) \(firstArtist)"))
+        raws.append(simplified(title))
         var out: [String] = []
-        for raw in ["\(title) \(artist)", "\(artist) \(title)", title] {
+        for raw in raws {
             let normalized = normalizeQuery(raw)
             if !normalized.isEmpty && !out.contains(normalized) {
                 out.append(normalized)
             }
+        }
+        return out
+    }
+
+    /// 繁→簡（B 站查詢用）。
+    static func simplified(_ text: String) -> String {
+        let mutable = NSMutableString(string: text)
+        CFStringTransform(mutable, nil, "Hant-Hans" as CFString, false)
+        return mutable as String
+    }
+
+    /// 核心歌名：去掉 feat. 之後、括號段（英文副標 / 版本字尾）與
+    /// 「 - 版本」尾段。Spotify 歌名常帶 (Sunny Day) 之類後綴，
+    /// B 站標題不會有，整串包含比對必然落空。
+    static func coreTitle(_ title: String) -> String {
+        var result = title.trimmingCharacters(in: .whitespaces)
+        for marker in [" feat.", " feat ", " ft.", " ft ", " featuring "] {
+            if let range = result.range(of: marker, options: .caseInsensitive) {
+                result = String(result[..<range.lowerBound])
+                break
+            }
+        }
+        if let regex = try? NSRegularExpression(
+            pattern: "\\s*[\\(\\[\\{（【][^\\)\\]\\}）】]*[\\)\\]\\}）】]") {
+            result = regex.stringByReplacingMatches(
+                in: result, range: NSRange(result.startIndex..., in: result),
+                withTemplate: " ")
+        }
+        let versionKeywords = ["live", "remix", "version", "remaster", "acoustic",
+                               "instrumental", "demo", "piano", "cover", "現場", "现场",
+                               "伴奏", "純音樂", "纯音乐", "鋼琴", "钢琴", "翻唱"]
+        for separator in [" - ", " – ", " — "] {
+            if let range = result.range(of: separator, options: .backwards) {
+                let suffix = result[range.upperBound...].lowercased()
+                if versionKeywords.contains(where: { suffix.contains($0) }) {
+                    result = String(result[..<range.lowerBound])
+                }
+                break
+            }
+        }
+        result = result.trimmingCharacters(in: CharacterSet.whitespaces
+            .union(CharacterSet(charactersIn: "-–—·•")))
+        return result.isEmpty ? title : result
+    }
+
+    /// 歌手欄位拆名（含 × 合作格式與 feat.）。
+    static func artistNames(_ artist: String) -> [String] {
+        let separators = CharacterSet(charactersIn: "/／、,&，|·•×✕")
+        return artist.components(separatedBy: separators).flatMap { part -> [String] in
+            var names = [part]
+            for marker in [" feat.", " feat ", " ft.", " ft ", " featuring "] {
+                names = names.flatMap { name -> [String] in
+                    guard let range = name.range(of: marker, options: .caseInsensitive)
+                    else { return [name] }
+                    return [String(name[..<range.lowerBound]),
+                            String(name[range.upperBound...])]
+                }
+            }
+            return names
+        }
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+    }
+
+    /// 常見歌手英文名 ↔ 中文名對照（Spotify 多英文名、B 站標題多中文名，
+    /// 不對照就永遠歌手未命中）。只收錄確定的一一對應，不做模糊猜測。
+    private static let artistAliasPairs: [(String, String)] = [
+        ("EggPlantEgg", "茄子蛋"), ("Jay Chou", "周杰倫"),
+        ("Jolin Tsai", "蔡依林"), ("JJ Lin", "林俊傑"),
+        ("Hebe Tien", "田馥甄"), ("Mayday", "五月天"),
+        ("G.E.M.", "鄧紫棋"), ("Jody Chiang", "江蕙"),
+        ("A-mei", "張惠妹"), ("Eason Chan", "陳奕迅"),
+        ("Khalil Fong", "方大同"), ("David Tao", "陶喆"),
+        ("Yoga Lin", "林宥嘉"), ("Eric Chou", "周興哲"),
+        ("Fish Leong", "梁靜茹"), ("Stefanie Sun", "孫燕姿"),
+        ("Angela Chang", "張韶涵"), ("Cyndi Wang", "王心凌"),
+        ("Kenshi Yonezu", "米津玄師"),
+    ]
+
+    /// 回傳某歌手名的所有已知寫法（含自己）。
+    static func artistAliases(for name: String) -> [String] {
+        let key = compactText(name)
+        var out = [name]
+        for (en, zh) in artistAliasPairs {
+            if compactText(en) == key, !out.contains(zh) { out.append(zh) }
+            if compactText(zh) == key, !out.contains(en) { out.append(en) }
         }
         return out
     }
@@ -68,28 +164,57 @@ enum AutoSourceSwitch {
     /// - 變體版關鍵詞（鋼琴 / 翻唱 / 伴奏 / Live / Remix…）與原曲不一致
     ///   直接拒絕；
     /// - 時長差 > 15 秒直接拒絕（B 站片頭片尾容差，見常數說明）。
-    static func score(track: Track, title: String, author: String, durationSec: Int) -> Int {
+    /// - Parameter extraText: 搜尋結果的簡介 + 標籤。歌手只出現在簡介/標籤
+    ///   （標題只有歌名、UP 主是搬運帳號）時靠它驗證歌手，否則原曲被誤殺。
+    static func score(track: Track, title: String, author: String, durationSec: Int,
+                      extraText: String = "") -> Int {
         if isVariantMismatch(candidateText: "\(title) \(author)",
                              originalTitle: track.name) {
             return rejectedScore
         }
         let normalizedTitle = normalizeText(title)
         let normalizedAuthor = normalizeText(author)
+        let normalizedExtra = normalizeText(extraText)
+        let core = coreTitle(track.name)
         let titleHit = containsText(normalizedTitle, track.name)
-        let artistNames = track.artist
-            .split(whereSeparator: { "/、,&，|·•".contains($0) })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        let artistHit = artistNames.contains {
+            || containsText(normalizedTitle, core)
+        let names = artistNames(track.artist).flatMap { artistAliases(for: $0) }
+        let artistHit = names.contains {
             containsText(normalizedTitle, $0) || containsText(normalizedAuthor, $0)
+                || containsText(normalizedExtra, $0)
         }
         guard titleHit, artistHit else { return rejectedScore }
-        if let durationMs = track.durationMs, durationMs > 0, durationSec > 0 {
-            let diffSec = abs(durationMs / 1000 - durationSec)
-            if diffSec > biliDurationToleranceSec { return rejectedScore }
-        }
         var score = 55 + 25
-        score += durationSimilarityScore(originalDurationMs: track.durationMs ?? 0, candidateDurationSec: durationSec)
+        if let durationMs = track.durationMs, durationMs > 0, durationSec > 0 {
+            let diffSec = durationSec - durationMs / 1000
+            if abs(diffSec) > biliDurationToleranceSec {
+                // 官方 MV 常比專輯版長 30–120 秒（劇情前後段，如
+                // 閣愛你一擺 MV 308s vs 專輯 278s、浪流連 MV 375s vs
+                // 253s）：標題明示 MV 且較長時降級接受，排在時長吻合的
+                // 音訊上傳之後；較短（剪輯版）仍拒絕。
+                let compactTitle = compactText(title)
+                let isMV = compactTitle.contains("mv")
+                    || compactTitle.contains("musicvideo")
+                    || compactTitle.contains("官方版")
+                guard diffSec > 0, diffSec <= 180, isMV else {
+                    return rejectedScore
+                }
+                score = 85
+            } else {
+                score += durationSimilarityScore(originalDurationMs: durationMs,
+                                                 candidateDurationSec: durationSec)
+            }
+        }
+        // 鼓譜/動態譜/教學/歌詞詳解類影片音訊多半是原曲，但也可能是
+        // 跟打/講解混音：不硬拒絕，降級排在乾淨的原曲上傳之後。
+        let deprioritized = ["鼓譜", "鼓谱", "動態譜", "动态谱", "樂譜", "乐谱",
+                             "吉他譜", "吉他谱", "貝斯譜", "贝斯谱", "鋼琴譜", "钢琴谱",
+                             "教學", "教学", "示範", "示范", "教程", "詳解", "详解",
+                             "羅馬音", "罗马音", "拼音歌詞", "拼音歌词", "跟唱", "練唱", "练唱",
+                             "混剪", "剪輯", "剪辑", "合唱"]
+        if deprioritized.contains(where: { compactText(title).contains(compactText($0)) }) {
+            score -= 12
+        }
         return score
     }
 
@@ -111,7 +236,9 @@ enum AutoSourceSwitch {
         ["演奏版", "演奏", "純享", "纯享"],
         ["翻唱", "cover"],
         ["acoustic", "unplugged", "不插電", "不插电"],
-        ["live", "現場版", "现场版", "現場演唱", "现场演唱", "演唱會版", "演唱会版", "concert"],
+        ["live", "現場", "现场", "演唱會", "演唱会", "音樂節", "音乐节",
+         "開唱", "开唱", "巡演", "巡迴", "巡回", "大合唱", "同台", "生唱",
+         "直播", "concert"],
         ["remix", "混音", "dj版"],
         ["spedup", "加速版"],
         ["slowed", "慢速版", "變速", "变速"],
@@ -126,6 +253,7 @@ enum AutoSourceSwitch {
          "カラオケ", "노래방", "卡拉ok", "mr版", "inst版"],
         ["改編版", "改编版", "編曲版", "编曲版"],
         ["合唱版", "choir"],
+        ["填詞", "填词", "普通話版", "普通话版", "國語版", "国语版", "全明星"],
         ["交響", "交响", "symphony", "orchestra", "管弦"],
         ["童聲", "童声", "兒童版", "儿童版"],
         ["弦樂", "弦乐", "管樂", "管乐", "爵士版", "jazz version", "女聲版", "女声版", "女生版", "男聲版", "男声版", "男生版", "電音版", "电音版"],
@@ -142,6 +270,25 @@ enum AutoSourceSwitch {
         "choir", "symphony", "orchestra", "ktv", "bgm", "inst", "mr", "dj"
     ]
 
+    /// 英文關鍵詞邊界檢查：出現位置前後不能是英文字母。
+    /// 「Live現場」「cover版」要命中（舊版 token 比對漏掉黏著中文的
+    /// Live，現場版因此被當原曲選中），「alive / discover」不能誤傷。
+    private static func containsBounded(_ compact: String, _ key: String) -> Bool {
+        let chars = Array(compact)
+        let needle = Array(key)
+        guard !needle.isEmpty, chars.count >= needle.count else { return false }
+        for start in 0...(chars.count - needle.count) {
+            guard Array(chars[start..<(start + needle.count)]) == needle else { continue }
+            let beforeOK = start == 0 || !chars[start - 1].isLetter
+                || chars[start - 1].unicodeScalars.allSatisfy { $0.value > 127 }
+            let end = start + needle.count
+            let afterOK = end == chars.count || !chars[end].isLetter
+                || chars[end].unicodeScalars.allSatisfy { $0.value > 127 }
+            if beforeOK && afterOK { return true }
+        }
+        return false
+    }
+
     private static func variantGroups(in text: String) -> Set<Int> {
         let compact = compactText(text)
         let tokens = Set(normalizeText(text).split(separator: " ").map(String.init))
@@ -150,8 +297,7 @@ enum AutoSourceSwitch {
             for keyword in group {
                 let key = compactText(keyword)
                 if variantTokens.contains(key) {
-                    // 英文關鍵詞：完整 token，或連寫形式（spedup / musicbox）
-                    if tokens.contains(key) || compact.contains(key) && key.count >= 6 {
+                    if tokens.contains(key) || containsBounded(compact, key) {
                         hit.insert(index)
                         break
                     }
@@ -207,6 +353,12 @@ enum AutoSourceSwitch {
             CFStringTransform(mutable, nil, transform as CFString, false)
             converted = mutable as String
         }
+        // 同音/異體字統一（兩邊都套用，不影響其他歌名區分）：
+        // 閣愛妳一擺 = 閣愛你一擺、閣愛你ㄧ擺、擱愛你一擺都是同一首。
+        converted = converted
+            .replacingOccurrences(of: "妳", with: "你")
+            .replacingOccurrences(of: "ㄧ", with: "一")
+            .replacingOccurrences(of: "擱", with: "閣")
         let lowered = converted.lowercased()
         let space = Unicode.Scalar(UInt8(32))
         var out = String.UnicodeScalarView()
@@ -260,14 +412,16 @@ enum AutoSourceSwitch {
                     || part.range(of: #"^(p|part|第)?\s*\d+\s*(p|集|首)?$"#,
                                   options: [.regularExpression, .caseInsensitive]) != nil
                 if !genericPart,
-                   !containsText(normalizeText(part), track.name) {
+                   !containsText(normalizeText(part), track.name),
+                   !containsText(normalizeText(part), coreTitle(track.name)) {
                     continue
                 }
             }
             let pageScore = score(track: track,
                                   title: "\(page.part) \(videoTitle)",
                                   author: ownerName,
-                                  durationSec: page.durationSec)
+                                  durationSec: page.durationSec,
+                                  extraText: "\(candidate.description ?? "") \(candidate.tags ?? "")")
             if pageScore >= minAcceptScore,
                best == nil || pageScore > best!.score {
                 best = PageMatch(page: page, score: pageScore)
@@ -277,12 +431,18 @@ enum AutoSourceSwitch {
     }
 
     /// 對搜尋結果按候選得分降序排序，只保留通過原曲硬門檻者，取前 N 個。
+    /// 同分時播放量高者優先（官方 MV / 熱門原曲上傳通常播放量最高，
+    /// 避免同分時選到冷門搬運或鼓譜影片）。
     static func rankCandidates(_ candidates: [BiliVideo], for track: Track) -> [BiliVideo] {
         candidates
             .map { (video: $0, score: score(track: track, title: $0.name, author: $0.author,
-                                             durationSec: $0.durationSeconds ?? 0)) }
+                                             durationSec: $0.durationSeconds ?? 0,
+                                             extraText: "\($0.description ?? "") \($0.tags ?? "")")) }
             .filter { $0.score >= minAcceptScore }
-            .sorted { $0.score > $1.score }
+            .sorted {
+                if $0.score != $1.score { return $0.score > $1.score }
+                return ($0.video.playCount ?? 0) > ($1.video.playCount ?? 0)
+            }
             .prefix(searchLimit)
             .map { $0.video }
     }
