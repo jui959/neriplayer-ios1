@@ -633,10 +633,8 @@ final class SpotifyAPI: ObservableObject {
         }
     }
 
-    /// 在使用者的 Spotify 裝置上播放指定歌曲（完整歌曲由 Spotify App 播，不是本 App 串流）。
-    func playOnSpotify(track: SpotifyTrackItem) async throws {
-        // product 欄位已被 Spotify 移除（nil = 未知），只擋已知免費帳號；
-        // Premium 使用者直接嘗試控制，許可權不足時由介面錯誤提示。
+    /// 選一台可用裝置（優先目前啟用中的）。
+    private func usableDevice() async throws -> SpotifyDevice {
         if let profile, profile.isKnownFree {
             throw SpotifyError(kind: .premiumRequired)
         }
@@ -645,9 +643,54 @@ final class SpotifyAPI: ObservableObject {
         guard let device = usable.first(where: { $0.isActive }) ?? usable.first else {
             throw SpotifyError(kind: .noDevice)
         }
+        return device
+    }
+
+    /// 明確關閉 Spotify 隨機播放。舊版從不設定 shuffle，使用者 Spotify
+    /// App 裡開著隨機時，從本 App 點歌就會變成隨機順序。
+    private func disableShuffle(deviceId: String) async throws {
+        try await apiRequest(method: "PUT", path: "/me/player/shuffle",
+                             query: [URLQueryItem(name: "state", value: "false"),
+                                     URLQueryItem(name: "device_id", value: deviceId)])
+    }
+
+    /// 在使用者的 Spotify 裝置上播放指定歌曲（完整歌曲由 Spotify App 播，不是本 App 串流）。
+    func playOnSpotify(track: SpotifyTrackItem) async throws {
+        let device = try await usableDevice()
+        try await disableShuffle(deviceId: device.id)
         try await apiRequest(method: "PUT", path: "/me/player/play",
                              query: [URLQueryItem(name: "device_id", value: device.id)],
                              body: ["uris": [track.uri]])
+        markRemotePlaying(track: track, device: device)
+    }
+
+    /// 照清單順序播放：歌單傳 context_uri + offset（Spotify 端照歌單
+    /// 順序續播），收藏/搜尋清單傳照顯示順序的 uris + offset。
+    /// 播放前明確關閉隨機，確保下一首就是清單下一首。
+    func playOnSpotify(items: [SpotifyTrackItem], startAt index: Int,
+                       contextUri: String? = nil) async throws {
+        guard !items.isEmpty else { return }
+        let start = min(max(0, index), items.count - 1)
+        let device = try await usableDevice()
+        try await disableShuffle(deviceId: device.id)
+        let body: [String: Any]
+        if let contextUri, !contextUri.isEmpty {
+            body = ["context_uri": contextUri,
+                    "offset": ["position": start]]
+        } else {
+            // uris 一次最多送 100 首（Spotify 限制），從點選那首往後送，
+            // offset 0 即點選曲目，之後照清單順序。
+            let slice = Array(items[start..<min(items.count, start + 100)])
+            body = ["uris": slice.map(\.uri),
+                    "offset": ["position": 0]]
+        }
+        try await apiRequest(method: "PUT", path: "/me/player/play",
+                             query: [URLQueryItem(name: "device_id", value: device.id)],
+                             body: body)
+        markRemotePlaying(track: items[start], device: device)
+    }
+
+    private func markRemotePlaying(track: SpotifyTrackItem, device: SpotifyDevice) {
         remotePlayback = SpotifyRemotePlayback(
             isPlaying: true,
             trackName: track.name,

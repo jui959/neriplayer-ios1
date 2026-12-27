@@ -49,6 +49,7 @@ private final class KeyboardDismissTap: NSObject, UIGestureRecognizerDelegate {
 struct ContentView: View {
     @EnvironmentObject var app: AppCoordinator
     @EnvironmentObject var theme: ThemeStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = 0
     @State private var showPlayer = false
 
@@ -87,6 +88,13 @@ struct ContentView: View {
         .tint(theme.color)
         .scrollDismissesKeyboard(.interactively)
         .onAppear { KeyboardDismissTap.shared.install() }
+        .onChange(of: scenePhase) { phase in
+            // 回到前景先驗證一起聽房間身分：背景期間被伺服器移除的
+            // 幽靈房間會被清除，不會顯示還在舊房間又加不進新房。
+            if phase == .active {
+                app.validateRoomPresence()
+            }
+        }
         .fullScreenCover(isPresented: $showPlayer) {
             PlayerView().environmentObject(app)
         }

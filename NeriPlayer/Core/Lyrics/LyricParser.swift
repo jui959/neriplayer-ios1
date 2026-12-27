@@ -250,6 +250,46 @@ enum LyricParser {
         return (minutes * 60 + seconds) * 1000 + fractionMs
     }
 
+    // MARK: - 正規化與來源選擇
+
+    /// 歌詞行正規化：排序、去掉完全重複行（同時間同文字，常見於
+    /// 台語歌的羅馬拼音/翻譯重複行造成高亮跳行）、逐字時間排序與夾限。
+    /// 逐字資料異常的行（字數過多或單行跨度 >30 秒，多半是整段歌詞
+    /// 被塞進一行）退回整行高亮，避免卡拉 OK 渲染每幀重組超長
+    /// AttributedString 造成卡頓/卡住。
+    static func normalized(_ lines: [LyricLine]) -> [LyricLine] {
+        var seen: Set<String> = []
+        var result: [LyricLine] = []
+        for line in lines.sorted(by: { $0.timeMs < $1.timeMs }) {
+            let key = "\(line.timeMs)|\(line.text)"
+            guard seen.insert(key).inserted else { continue }
+            var words = line.words
+                .filter { !$0.text.isEmpty }
+                .map { LyricWord(text: $0.text, startMs: $0.startMs,
+                                 endMs: max($0.endMs, $0.startMs)) }
+                .sorted { $0.startMs < $1.startMs }
+            let spanMs = (words.last?.endMs ?? line.timeMs) - line.timeMs
+            if words.count > 80 || spanMs > 30_000 {
+                words = []
+            }
+            result.append(LyricLine(timeMs: line.timeMs, text: line.text,
+                                    translation: line.translation,
+                                    words: words, endTimeMs: line.endTimeMs))
+        }
+        return result
+    }
+
+    /// 在逐字 YRC 與整行 LRC 之間選較完整的一份：台語歌等曲目在網易雲
+    /// 常只有稀疏/自動產生的 YRC（行數遠少於 LRC），硬用 YRC 會讓
+    /// 高亮長時間卡在同一行；LRC 行數明顯較多時改用 LRC。
+    static func choose(yrc: [LyricLine], lrc: [LyricLine]) -> [LyricLine] {
+        if yrc.isEmpty { return normalized(lrc) }
+        if lrc.count > max(yrc.count * 2, yrc.count + 10) {
+            return normalized(lrc)
+        }
+        return normalized(yrc)
+    }
+
     // MARK: - Active line lookup
     static func activeIndex(for positionMs: Int64, in lines: [LyricLine]) -> Int? {
         guard !lines.isEmpty else { return nil }

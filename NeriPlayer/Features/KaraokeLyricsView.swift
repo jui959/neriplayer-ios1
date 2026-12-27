@@ -25,7 +25,7 @@ struct KaraokeLyricsView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
                         lyricRow(idx: idx, line: line)
                             .id(idx)

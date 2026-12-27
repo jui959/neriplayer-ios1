@@ -33,6 +33,9 @@ enum LTWError: LocalizedError {
         if s.contains("room not initialized") || s.contains("room_not_found") || s.contains("room not found") {
             return "房間不存在或已關閉，請確認邀請連結是否最新"
         }
+        if s.contains("member_secret") || s.contains("member secret") {
+            return "伺服器還留著你先前在這個房間的成員紀錄，舊紀錄已失效；請再點一次加入（App 會自動以新身分重新加入），或請房主重新複製邀請連結"
+        }
         if s.contains("join secret") || s.contains("invalid secret") || s.contains("invalid_secret") {
             return "邀請金鑰無效或已過期，請讓房主重新複製邀請連結"
         }
@@ -60,6 +63,9 @@ enum LTWEvent {
     case roomSuspended(state: RoomState?)
     case roomResumed(state: RoomState?)
     case roomClosed(reason: String?)
+    /// 本地殘留的舊房間狀態已被清除（伺服器未確認在房/重連耗盡），
+    /// 與 roomClosed 不同：不暫停本機播放，只退出房間身分。
+    case roomStaleCleared(reason: String?)
     case pong(nowMs: Int64)
     case error(String)
 }
@@ -98,8 +104,16 @@ final class LTWClient: NSObject, ObservableObject {
     @Published private(set) var serverTimeOffsetMs: Int64 = 0
     @Published private(set) var serverNowMs: Int64 = 0
 
-    /// 正在房間中（可能正在重連）
+    /// 本地持有房間身分（可能正在重連；伺服器確認見 isPresenceLive）
     var isInRoom: Bool { roomId != nil }
+    /// 伺服器近期確認過在房（welcome/狀態更新/pong 45 秒內且 WS 連線中）。
+    /// 背景被系統凍結後 WS 已死、成員已被伺服器移除時這裡會是 false，
+    /// 前景恢復時據此驗證，驗不過就清除殘留狀態，不顯示幽靈房間。
+    var isPresenceLive: Bool {
+        guard isConnected, let at = lastServerConfirmedAt else { return false }
+        return Date().timeIntervalSince(at) < 45
+    }
+    private(set) var lastServerConfirmedAt: Date?
     var isController: Bool { myRole == "controller" }
     var serverDisplayName: String {
         if LTWClient.isDefaultServer(serverBase) { return "官方預設" }
@@ -112,6 +126,10 @@ final class LTWClient: NSObject, ObservableObject {
 
     // MARK: Identity
     let userUuid: String
+    /// 目前房間實際使用的成員身分。重加入伺服器還記得舊成員紀錄的
+    /// 房間時，可能改用新身分（member_secret_required 自動重試），
+    /// 成員比對/causedBy 判斷必須用這個，不能用固定的 userUuid。
+    private(set) var activeUserUuid: String
     private(set) var nickname: String
 
     // MARK: Private
@@ -131,9 +149,15 @@ final class LTWClient: NSObject, ObservableObject {
     private var heartbeatTask: Task<Void, Never>?
 
     init(userUuid: String? = nil, nickname: String? = nil) {
+        // 冷啟動一律不在任何房間：房間身分只存在記憶體，絕不從
+        // UserDefaults 恢復（防舊版本/未來改版留下幽靈房間狀態）。
+        for key in ["ltw_room_id", "ltw_room_state", "ltw_token", "ltw_join_secret"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         let storedUUID = UserDefaults.standard.string(forKey: "ltw_user_uuid")
         let resolved = (userUuid ?? storedUUID ?? UUID().uuidString).trimmingCharacters(in: .whitespacesAndNewlines)
         self.userUuid = resolved.lowercased()
+        self.activeUserUuid = self.userUuid
         UserDefaults.standard.set(self.userUuid, forKey: "ltw_user_uuid")
 
         let storedNick = UserDefaults.standard.string(forKey: "ltw_nickname") ?? ""
@@ -221,13 +245,19 @@ final class LTWClient: NSObject, ObservableObject {
            let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
            let range = Range(match.range, in: text) {
             candidate = String(text[range])
+            // 分享文案常在連結後直接接標點，避免把標點黏進金鑰
+            while let last = candidate.last, "。，、）】」』\"'".contains(last) {
+                candidate.removeLast()
+            }
         }
 
         if let comps = URLComponents(string: candidate), let items = comps.queryItems, !items.isEmpty {
             let room = (items.first(where: { $0.name == "roomId" || $0.name == "room" })?.value ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .uppercased()
-            let secret = (items.first(where: { $0.name == "secret" || $0.name == "joinSecret" })?.value ?? "")
+            let secret = (items.first(where: {
+                ["secret", "joinSecret", "join_secret", "memberSecret"].contains($0.name)
+            })?.value ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let base = (items.first(where: { $0.name == "baseUrl" })?.value ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -237,7 +267,7 @@ final class LTWClient: NSObject, ObservableObject {
                     throw LTWError.invalidInvite("邀請連結裡的房間號無效（需為 6 位字母數字）")
                 }
                 guard !secret.isEmpty, secret.count <= 256 else {
-                    throw LTWError.invalidInvite("邀請連結裡缺少金鑰")
+                    throw LTWError.invalidInvite("邀請連結裡缺少金鑰（secret），無法加入。請請房主用最新版 App 重新複製完整邀請連結再貼上")
                 }
                 var baseUrl: String? = nil
                 if !base.isEmpty {
@@ -269,18 +299,21 @@ final class LTWClient: NSObject, ObservableObject {
         comps.path = "/join"
         var items: [URLQueryItem] = [
             URLQueryItem(name: "roomId", value: roomId.uppercased()),
+            URLQueryItem(name: "secret", value: secret),
             URLQueryItem(name: "inviter", value: nickname)
         ]
         if !LTWClient.isDefaultServer(serverBase) {
             items.append(URLQueryItem(name: "baseUrl", value: serverBase))
         }
-        items.append(URLQueryItem(name: "secret", value: secret))
         comps.queryItems = items
         return comps.string ?? "neriplayer://listen-together/join?roomId=\(roomId)&secret=\(secret)"
     }
 
     // MARK: - Create room (controller)
     func createRoom(server: String?, snapshot: InitialSnapshot) async throws -> String {
+        // 已有舊房間身分（可能已是幽靈狀態）先完整退出再建新房，
+        // 避免舊 WS/重連任務與新房間互相覆蓋、或被舊狀態擋住。
+        if roomId != nil { await leave() }
         configure(server: server)
         guard URL(string: serverBase) != nil else { throw LTWError.invalidServerURL }
 
@@ -295,6 +328,7 @@ final class LTWClient: NSObject, ObservableObject {
             throw LTWError.notOK(resp.error ?? "伺服器未返回房間/連線資訊")
         }
 
+        self.activeUserUuid = userUuid
         self.roomId = rid
         self.token = resp.token
         self.memberSecret = resp.memberSecret
@@ -306,13 +340,50 @@ final class LTWClient: NSObject, ObservableObject {
         self.shouldReconnect = true
         self.reconnectAttempt = 0
 
+        saveRoomCredential(base: serverBase, roomId: rid, userUuid: userUuid,
+                           memberSecret: resp.memberSecret)
         try connect(wsUrl: ws)
         return makeInviteLink(roomId: rid, joinSecret: resp.joinSecret)
+    }
+
+    // MARK: - Per-room member credential persistence
+    //
+    // 伺服器記得成員身分：同一個 userUuid 重新加入先前待過的房間時，
+    // 會要求 memberSecret（HTTP 403 member_secret_required），只帶
+    // joinSecret 會被拒。memberSecret 以前只存在記憶體，App 被殺/重開
+    // 就遺失，於是「還在舊房間」又「加不進房間」。現在把每個房間的
+    // (userUuid, memberSecret) 持久化，重加入時帶上；若舊紀錄已失效
+    // 仍被拒，自動改用全新身分重新加入一次。
+
+    private struct RoomCredential: Codable {
+        var userUuid: String
+        var memberSecret: String?
+    }
+
+    private func credentialKey(base: String, roomId: String) -> String {
+        "ltw_room_cred_\(base)_\(roomId.uppercased())"
+    }
+
+    private func loadRoomCredential(base: String, roomId: String) -> RoomCredential? {
+        guard let data = UserDefaults.standard.data(
+            forKey: credentialKey(base: base, roomId: roomId)) else { return nil }
+        return try? JSONDecoder().decode(RoomCredential.self, from: data)
+    }
+
+    private func saveRoomCredential(base: String, roomId: String,
+                                    userUuid: String, memberSecret: String?) {
+        let cred = RoomCredential(userUuid: userUuid, memberSecret: memberSecret)
+        if let data = try? JSONEncoder().encode(cred) {
+            UserDefaults.standard.set(data, forKey: credentialKey(base: base, roomId: roomId))
+        }
     }
 
     // MARK: - Join room (listener)
     func joinRoom(server: String?, invite rawInvite: String) async throws {
         let invite = try parseInvite(rawInvite)
+        // 加入新房間前先退出舊房間（幽靈狀態也一樣清掉並通知伺服器），
+        // 否則 RoomView 只顯示舊房間、舊連線還會把狀態蓋回來，加不進新房。
+        if roomId != nil { await leave() }
 
         // 邀請自帶 baseUrl 優先；否則使用者自定義伺服器；再否則預設官方伺服器
         let base: String
@@ -325,13 +396,41 @@ final class LTWClient: NSObject, ObservableObject {
         }
         configure(server: base)
 
+        // 先用這個房間保存過的成員身分（重加入同一房間需 memberSecret）；
+        // 沒有保存過就用裝置固定身分首次加入。
+        let stored = loadRoomCredential(base: base, roomId: invite.roomId)
+        do {
+            try await performJoin(invite: invite, base: base,
+                                  joinUuid: stored?.userUuid ?? userUuid,
+                                  memberSecret: stored?.memberSecret)
+        } catch let error as LTWError where Self.isMemberSecretError(error) {
+            // 伺服器還記得舊成員紀錄但我們的 memberSecret 已遺失/失效：
+            // 改用全新身分重新加入，不讓使用者卡在 member_secret_required。
+            let freshUuid = UUID().uuidString.lowercased()
+            try await performJoin(invite: invite, base: base,
+                                  joinUuid: freshUuid, memberSecret: nil)
+        }
+    }
+
+    private static func isMemberSecretError(_ error: LTWError) -> Bool {
+        switch error {
+        case .httpError(_, let msg), .notOK(let msg):
+            return (msg ?? "").lowercased().contains("member_secret")
+                || (msg ?? "").lowercased().contains("member secret")
+        default:
+            return false
+        }
+    }
+
+    private func performJoin(invite: ParsedInvite, base: String,
+                             joinUuid: String, memberSecret: String?) async throws {
         var body: [String: Any] = [
-            "userUuid": userUuid,
+            "userUuid": joinUuid,
             "nickname": nickname,
             "joinSecret": invite.joinSecret
         ]
-        if let ms = memberSecret, roomId == invite.roomId, let js = joinSecret, js == invite.joinSecret {
-            body["memberSecret"] = ms
+        if let memberSecret, !memberSecret.isEmpty {
+            body["memberSecret"] = memberSecret
         }
 
         let resp: RoomResponse = try await post(path: "/api/rooms/\(invite.roomId)/join", body: body)
@@ -341,6 +440,7 @@ final class LTWClient: NSObject, ObservableObject {
             throw LTWError.notOK("伺服器未返回 WebSocket 地址")
         }
 
+        self.activeUserUuid = joinUuid
         self.roomId = rid
         self.token = resp.token
         self.memberSecret = resp.memberSecret ?? memberSecret
@@ -351,6 +451,8 @@ final class LTWClient: NSObject, ObservableObject {
         self.lastError = nil
         self.shouldReconnect = true
         self.reconnectAttempt = 0
+        saveRoomCredential(base: base, roomId: rid, userUuid: joinUuid,
+                           memberSecret: self.memberSecret)
 
         try connect(wsUrl: ws)
     }
@@ -369,15 +471,13 @@ final class LTWClient: NSObject, ObservableObject {
         return wsComps.string
     }
 
-    // MARK: - Leave
-    func leave() async {
-        isLeaving = true
+    // MARK: - Leave / stale cleanup
+
+    /// 清除全部本地房間身分（不通知伺服器）。幽靈房間、房間關閉、
+    /// 重連耗盡、前景驗證失敗共用，確保 UI 與邏輯立刻回到未入房。
+    private func clearRoomState(error: String? = nil) {
         shouldReconnect = false
         reconnectTask?.cancel(); reconnectTask = nil
-        let rid = roomId
-        let tok = token
-        let base = serverBase
-        // 先清空本地狀態，UI 立即退出房間；再盡力通知服務端。
         disconnectSocket()
         roomId = nil
         token = nil
@@ -388,16 +488,83 @@ final class LTWClient: NSObject, ObservableObject {
         isConnected = false
         isConnecting = false
         myRole = "listener"
-        lastError = nil
-        if let rid, let tok, let url = URL(string: "\(base)/api/rooms/\(rid)/leave") {
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
-            req.httpBody = Data("{}".utf8)
-            _ = try? await urlSession.dataTask(for: req)
+        lastServerConfirmedAt = nil
+        reconnectAttempt = 0
+        lastError = error
+    }
+
+    /// 同步清除本地房間身分並回傳通知伺服器所需的資訊，讓 UI 立刻
+    /// 退出房間（不等網路），之後再呼叫 notifyLeave 通知伺服器。
+    func detachRoomForLeave() -> (roomId: String, token: String, base: String)? {
+        guard let rid = roomId, let tok = token else {
+            clearRoomState()
+            return nil
+        }
+        let base = serverBase
+        clearRoomState()
+        return (rid, tok, base)
+    }
+
+    func notifyLeave(_ detached: (roomId: String, token: String, base: String)) async {
+        guard let url = URL(string: "\(detached.base)/api/rooms/\(detached.roomId)/leave")
+        else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(detached.token)", forHTTPHeaderField: "Authorization")
+        req.httpBody = Data("{}".utf8)
+        req.timeoutInterval = 8
+        _ = try? await urlSession.dataTask(for: req)
+    }
+
+    func leave() async {
+        isLeaving = true
+        if let detached = detachRoomForLeave() {
+            await notifyLeave(detached)
         }
         isLeaving = false
+    }
+
+    /// 前景恢復時驗證房間身分：App 在背景被凍結/被殺後重開，本地可能
+    /// 還留著 roomId，但伺服器早已把成員移除（幽靈房間）。向伺服器
+    /// 查狀態確認自己仍在成員名單才算真在房並重連 WS；查不到/不在
+    /// 名單就清除殘留狀態，讓使用者能直接加入新房間。
+    func validatePresenceOnForeground() async {
+        guard let rid = roomId else { return }
+        if isPresenceLive { return }
+        do {
+            let resp = try await fetchRoomState(roomId: rid)
+            let members = resp.state?.members ?? []
+            let stillMember = resp.ok && (members.isEmpty
+                || members.contains { $0.userUuid.lowercased() == activeUserUuid })
+            guard stillMember else {
+                clearRoomState(error: "已不在先前的房間，已清除舊房間狀態")
+                onEvent?(.roomStaleCleared(reason: "已不在先前的房間"))
+                return
+            }
+            if let st = resp.state {
+                roomState = st
+                onEvent?(.stateUpdated(state: st,
+                                       expectedPositionMs: resp.expectedPositionMs,
+                                       nowMs: resp.serverNowMs, causedBy: nil))
+            }
+            lastServerConfirmedAt = Date()
+            if !isConnected, let ws = wsUrl {
+                reconnectAttempt = 0
+                shouldReconnect = true
+                try? connect(wsUrl: ws)
+            }
+        } catch let error as LTWError {
+            if case .httpError(let status, _) = error,
+               [401, 403, 404].contains(status) {
+                clearRoomState(error: "已不在先前的房間，已清除舊房間狀態")
+                onEvent?(.roomStaleCleared(reason: "已不在先前的房間"))
+            } else if !isConnected {
+                scheduleReconnect()
+            }
+        } catch {
+            if !isConnected { scheduleReconnect() }
+        }
     }
 
     // MARK: - WebSocket
@@ -467,7 +634,10 @@ final class LTWClient: NSObject, ObservableObject {
         guard shouldReconnect, roomId != nil, reconnectTask == nil else { return }
         reconnectAttempt += 1
         if reconnectAttempt > 10 {
-            lastError = "與房間的連線已斷開，請重新加入"
+            // 重連耗盡還留著 roomId 就是幽靈房間：清除身分，
+            // UI 回到未入房，使用者可直接建立/加入新房間。
+            clearRoomState(error: "與房間的連線已斷開，已退出舊房間，可重新加入")
+            onEvent?(.roomStaleCleared(reason: "與房間的連線已斷開"))
             return
         }
         let delay = min(pow(2.0, Double(min(reconnectAttempt, 4))), 10.0)
@@ -481,13 +651,33 @@ final class LTWClient: NSObject, ObservableObject {
 
     private func reconnectNow() async {
         guard shouldReconnect, let rid = roomId else { return }
-        if let resp = try? await fetchRoomState(roomId: rid), resp.ok {
+        do {
+            let resp = try await fetchRoomState(roomId: rid)
+            let members = resp.state?.members ?? []
+            let stillMember = resp.ok && (members.isEmpty
+                || members.contains { $0.userUuid.lowercased() == activeUserUuid })
+            guard stillMember else {
+                clearRoomState(error: "已不在先前的房間，已清除舊房間狀態")
+                onEvent?(.roomStaleCleared(reason: "已不在先前的房間"))
+                return
+            }
             if let st = resp.state {
                 roomState = st
                 onEvent?(.stateUpdated(state: st, expectedPositionMs: resp.expectedPositionMs, nowMs: resp.serverNowMs, causedBy: nil))
             }
+            lastServerConfirmedAt = Date()
+        } catch let error as LTWError {
+            if case .httpError(let status, _) = error,
+               [401, 403, 404].contains(status) {
+                clearRoomState(error: "已不在先前的房間，已清除舊房間狀態")
+                onEvent?(.roomStaleCleared(reason: "已不在先前的房間"))
+                return
+            }
+            // 網路暫時失敗：照常嘗試 WS 重連，耗盡後由 scheduleReconnect 清除
+        } catch {
+            // 同上
         }
-        guard let ws = wsUrl else { return }
+        guard shouldReconnect, roomId != nil, let ws = wsUrl else { return }
         do {
             try connect(wsUrl: ws)
         } catch {
@@ -538,10 +728,12 @@ final class LTWClient: NSObject, ObservableObject {
             isConnected = true
             isConnecting = false
             reconnectAttempt = 0
+            lastServerConfirmedAt = Date()
             if role == "controller" { startHeartbeatLoop() }
             onEvent?(.welcome(role: role, state: state, expectedPositionMs: expected, nowMs: nowMs))
 
         case "room_state_updated":
+            lastServerConfirmedAt = Date()
             let state = Self.decodeRoomState(obj["state"])
             if let state { self.roomState = state }
             let causedBy = obj["causedBy"] as? [String: Any]
@@ -560,9 +752,8 @@ final class LTWClient: NSObject, ObservableObject {
         case "room_closed":
             let state = Self.decodeRoomState(obj["state"])
             let reason = (obj["message"] as? String) ?? state?.closedReason
-            shouldReconnect = false
-            isConnected = false
-            stopLoops()
+            // 房間已關閉就清掉本地身分，不留幽靈房間擋住加入新房
+            clearRoomState()
             onEvent?(.roomClosed(reason: reason))
 
         case "control_result", "ack":
@@ -573,6 +764,7 @@ final class LTWClient: NSObject, ObservableObject {
             onEvent?(.controlResult(ok: ok, message: msg, causedBy: obj["causedBy"] as? [String: Any]))
 
         case "np_pong", "pong":
+            lastServerConfirmedAt = Date()
             onEvent?(.pong(nowMs: nowMs ?? localNow))
 
         case "error":

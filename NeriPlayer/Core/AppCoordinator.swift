@@ -120,6 +120,22 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var isController = false
     private var cancellables = Set<AnyCancellable>()
     private var startTask: Task<Void, Never>?
+    /// 播放意圖世代：每次新的切歌/播放意圖 +1。非同步換源/解析完成時
+    /// 世代已變代表使用者已切到別首，舊結果一律丟棄，絕不把舊歌的
+    /// 音訊裝到新歌的顯示上（一起聽成員對、自己錯的主因之一）。
+    private var playGeneration = 0
+
+    /// 開始一次新的播放意圖，回傳世代編號供非同步路徑核對。
+    @discardableResult
+    private func beginPlayIntent() -> Int {
+        playGeneration += 1
+        startTask?.cancel()
+        return playGeneration
+    }
+
+    private func isCurrentGeneration(_ generation: Int?) -> Bool {
+        generation == nil || generation == playGeneration
+    }
 
     var currentTrack: Track? {
         guard currentIndex >= 0, currentIndex < queue.count else { return nil }
@@ -127,8 +143,10 @@ final class AppCoordinator: ObservableObject {
     }
 
     var roomInviteLink: String? {
-        guard let rid = ltw.roomId, ltw.isController else { return nil }
-        return ltw.makeInviteLink(roomId: rid, joinSecret: ltw.joinSecret)
+        // 沒有 joinSecret 的連結別人加不進來，不要顯示假邀請連結
+        guard let rid = ltw.roomId, ltw.isController,
+              let secret = ltw.joinSecret, !secret.isEmpty else { return nil }
+        return ltw.makeInviteLink(roomId: rid, joinSecret: secret)
     }
 
     init() {
@@ -155,7 +173,11 @@ final class AppCoordinator: ObservableObject {
            Self.playbackRateOptions.contains(savedRate) {
             playbackRate = savedRate
         }
-        if let data = UserDefaults.standard.data(forKey: "liked_origin_map"),
+        // 2026-12-27 換源改原曲硬門檻：舊版寬鬆匹配存下的原曲對映與
+        // 愛心匹配快取可能指向鋼琴版/錯歌，整批作廢換新 key，不再重用。
+        UserDefaults.standard.removeObject(forKey: "liked_origin_map")
+        UserDefaults.standard.removeObject(forKey: "like_match_cache")
+        if let data = UserDefaults.standard.data(forKey: "liked_origin_map_v2_exact"),
            let map = try? JSONDecoder().decode([String: Track].self, from: data) {
             likedOriginByKey = map
         }
@@ -171,7 +193,7 @@ final class AppCoordinator: ObservableObject {
         if UserDefaults.standard.object(forKey: "like_cross_source_sync") != nil {
             crossSourceLikeSyncEnabled = UserDefaults.standard.bool(forKey: "like_cross_source_sync")
         }
-        if let data = UserDefaults.standard.data(forKey: "like_match_cache"),
+        if let data = UserDefaults.standard.data(forKey: "like_match_cache_v2_exact"),
            let cache = try? JSONDecoder().decode([String: String].self, from: data) {
             likeMatchCache = cache
         }
@@ -219,14 +241,22 @@ final class AppCoordinator: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] seconds in
                 guard let self else { return }
-                self.positionMs = Int64(max(0, seconds) * 1000)
+                let newPositionMs = Int64(max(0, seconds) * 1000)
+                // 4Hz tick 只在值真的變了才寫 @Published，避免播放頁/歌詞
+                // 整表跟著重繪造成卡頓（台語歌逐字歌詞尤其明顯）。
+                if newPositionMs != self.positionMs {
+                    self.positionMs = newPositionMs
+                }
                 // 聽歌報告：本地播放統計心跳（個人行為，不進一起聽同步）
                 PlayStatsManager.shared.heartbeat(
                     track: self.engine.currentTrack,
                     positionSeconds: seconds,
                     isPlaying: self.engine.isPlaying,
                     durationSeconds: self.engine.duration)
-                self.activeLyricIndex = LyricParser.activeIndex(for: self.positionMs, in: self.lyrics)
+                let newLyricIndex = LyricParser.activeIndex(for: self.positionMs, in: self.lyrics)
+                if newLyricIndex != self.activeLyricIndex {
+                    self.activeLyricIndex = newLyricIndex
+                }
                 self.reconcilePlaybackRateAndNowPlaying()
             }
             .store(in: &cancellables)
@@ -296,6 +326,7 @@ final class AppCoordinator: ObservableObject {
     // MARK: - Local playback
     /// 播放單曲（會切換佇列為當前歌曲，除非它已在佇列裡）
     func playTrack(_ track: Track) async {
+        let generation = beginPlayIntent()
         clearSleepLocalPause()
         // Subsonic 曲目只能在本機播：串流需個人伺服器憑證，成員播不了，
         // 也不把帶 auth 的 URL 同步進房間。房間內直接擋下並說明。
@@ -321,8 +352,9 @@ final class AppCoordinator: ObservableObject {
             queue = [track]
             currentIndex = 0
         }
-        await startLocal(track: track, startAtMs: 0, shouldPlay: true)
-        if ltw.isInRoom, let t = currentTrack {
+        let ok = await startLocal(track: track, startAtMs: 0, shouldPlay: true,
+                                  generation: generation)
+        if ok, isCurrentGeneration(generation), ltw.isInRoom, let t = currentTrack {
             ltw.sendSetTrack(track: t, queue: queue, currentIndex: currentIndex, positionMs: 0,
                              shouldPlay: true, repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
         }
@@ -364,15 +396,25 @@ final class AppCoordinator: ObservableObject {
 
     /// 內部：解析地址並載入播放（多源解析 / 自動換源 / 失敗推進均在此閉環）
     @discardableResult
-    private func startLocal(track: Track, startAtMs: Int64, shouldPlay: Bool) async -> Bool {
+    private func startLocal(track: Track, startAtMs: Int64, shouldPlay: Bool,
+                            generation: Int? = nil) async -> Bool {
+        // 沒帶世代的呼叫視為一次新的播放意圖；帶世代的呼叫（換源/切歌/
+        // 遠端狀態）沿用該意圖，過期結果在解析前後各擋一次。
+        let generation = generation ?? beginPlayIntent()
+        guard isCurrentGeneration(generation) else { return false }
         refreshAttempts = 0
         let result = await resolveStream(for: track)
-        if Task.isCancelled { return false }
+        if Task.isCancelled || !isCurrentGeneration(generation) { return false }
+        // 解析期間佇列已被切到別首：這份音訊不再屬於當前顯示曲目，丟棄。
+        if let current = currentTrack, !sameTrack(current, track) { return false }
         switch result {
         case .success(let audio):
             consecutivePlayFailures = 0
-            _ = await applyResolution(track: track, audio: audio, startAtMs: startAtMs, shouldPlay: shouldPlay)
-            return true
+            let applied = await applyResolution(track: track, audio: audio,
+                                                startAtMs: startAtMs,
+                                                shouldPlay: shouldPlay,
+                                                generation: generation)
+            return applied
         case .failure(let failure):
             consecutivePlayFailures += 1
             activeAudioSourceLabel = nil
@@ -387,9 +429,14 @@ final class AppCoordinator: ObservableObject {
 
     /// 把解析出的音訊流裝載到引擎：佇列裡的歌曲身份保持不變（網易雲歌曲自動換源後仍是網易雲身份，
     /// 歌詞 / 封面 / 一起聽 stableKey 不受影響，僅實際音訊來自 B 站或本地曲庫）。
+    /// 回傳是否真的裝載到引擎；世代過期或當前曲目已換人時回傳 false，
+    /// 不動引擎、不動顯示狀態。
     @discardableResult
     private func applyResolution(track: Track, audio: ResolvedAudio, startAtMs: Int64,
-                                 shouldPlay: Bool, preserveBackup: Bool = false) async -> Track {
+                                 shouldPlay: Bool, preserveBackup: Bool = false,
+                                 generation: Int? = nil) async -> Bool {
+        guard isCurrentGeneration(generation) else { return false }
+        if let current = currentTrack, !sameTrack(current, track) { return false }
         var resolvedTrack = track
         // B 站曲目解析出 cid 後 stableKey 變化：同步回佇列
         if track.channelId == SourceRegistry.bilibiliId, let cid = audio.biliCid, !cid.isEmpty {
@@ -417,7 +464,18 @@ final class AppCoordinator: ObservableObject {
                 queue[idx].streamUrls = [audio.url]
             }
         }
-        activeAudioSourceLabel = audio.sourceLabel
+        // 實際音源身分永遠顯示，不讓 Spotify 顯示資訊蓋住真正在播的來源：
+        // 自動換 B 站顯示 B 站標題；換源播放顯示網易雲/B站實際歌名-歌手。
+        if let biliTitle = audio.autoBiliTitle, !biliTitle.isEmpty {
+            activeAudioSourceLabel = "實際音源：B站 · \(biliTitle)"
+        } else if let label = audio.sourceLabel, !label.isEmpty {
+            activeAudioSourceLabel = "實際音源：\(label) · \(track.name) - \(track.artist)"
+        } else if likedOriginByKey[favoriteKey(track)] != nil {
+            let sourceName = track.channelId == SourceRegistry.bilibiliId ? "B站" : "網易雲"
+            activeAudioSourceLabel = "實際音源：\(sourceName) · \(track.name) - \(track.artist)"
+        } else {
+            activeAudioSourceLabel = nil
+        }
         activeAudioNotice = audio.notice
         activeQualityLabel = audio.qualityLabel
         activeQualityDowngradeReason = audio.qualityDowngradeReason
@@ -457,8 +515,11 @@ final class AppCoordinator: ObservableObject {
         applyPlaybackRateToEngine()
         refreshNowPlaying()
         await loadLyrics(for: resolvedTrack)
-        activeLyricIndex = LyricParser.activeIndex(for: positionMs, in: lyrics)
-        return resolvedTrack
+        if isCurrentGeneration(generation) {
+            let idx = LyricParser.activeIndex(for: positionMs, in: lyrics)
+            if idx != activeLyricIndex { activeLyricIndex = idx }
+        }
+        return true
     }
 
     func togglePlay() {
@@ -501,10 +562,24 @@ final class AppCoordinator: ObservableObject {
                      shouldPlay: isPlaying, repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
     }
 
+    /// 下一首序號：預設照佇列順序 +1；只有使用者明確開啟隨機開關時
+    /// 才隨機跳（舊版開關只是旗標、永遠 +1，Spotify 端隨機又沒關，
+    /// 造成「不會照順序」的體感）。
+    private func nextQueueIndex() -> Int {
+        guard queue.count > 1 else { return currentIndex }
+        if shuffleEnabled {
+            var next = currentIndex
+            while next == currentIndex {
+                next = Int.random(in: 0..<queue.count)
+            }
+            return next
+        }
+        return (currentIndex + 1) % queue.count
+    }
+
     func skipNext() {
         guard !queue.isEmpty else { return }
-        let next = (currentIndex + 1) % queue.count
-        switchToQueueIndex(next)
+        switchToQueueIndex(nextQueueIndex())
     }
 
     func skipPrevious() {
@@ -520,14 +595,17 @@ final class AppCoordinator: ObservableObject {
     private func switchToQueueIndex(_ index: Int) {
         clearSleepLocalPause()
         guard index >= 0, index < queue.count else { return }
+        let generation = beginPlayIntent()
         currentIndex = index
         guard let track = currentTrack else { return }
         let shouldPlay = isPlaying || ltw.isInRoom
-        startTask?.cancel()
         startTask = Task { [weak self] in
             guard let self else { return }
-            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: shouldPlay)
-            guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+            let ok = await self.startLocal(track: track, startAtMs: 0,
+                                           shouldPlay: shouldPlay,
+                                           generation: generation)
+            guard ok, self.isCurrentGeneration(generation),
+                  self.ltw.isInRoom, let cur = self.currentTrack else { return }
             self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                   positionMs: 0, shouldPlay: shouldPlay,
                                   repeatMode: self.repeatMode, shuffleEnabled: self.shuffleEnabled)
@@ -808,12 +886,13 @@ final class AppCoordinator: ObservableObject {
             if engine.currentTrack?.stableKey != track.stableKey
                 || engine.currentTrack?.audioId != track.audioId {
                 // 睡眠期間成員已切歌：載入目前曲目並同步（手動續播）
-                startTask?.cancel()
+                let generation = beginPlayIntent()
                 startTask = Task { [weak self] in
                     guard let self else { return }
                     let ok = await self.startLocal(track: track, startAtMs: target,
-                                                   shouldPlay: true)
-                    guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+                                                   shouldPlay: true, generation: generation)
+                    guard ok, self.isCurrentGeneration(generation),
+                          self.ltw.isInRoom, let cur = self.currentTrack else { return }
                     self.ltw.sendSetTrack(track: cur, queue: self.queue,
                                           currentIndex: self.currentIndex,
                                           positionMs: target, shouldPlay: true,
@@ -857,11 +936,11 @@ final class AppCoordinator: ObservableObject {
             refreshNowPlaying()
         } else {
             // 睡眠期間房間已切歌：載入目前曲目並對齊進度（不送同步訊息）
-            startTask?.cancel()
+            let generation = beginPlayIntent()
             startTask = Task { [weak self] in
                 guard let self else { return }
                 await self.startLocal(track: track, startAtMs: target,
-                                      shouldPlay: remotePlaying)
+                                      shouldPlay: remotePlaying, generation: generation)
             }
         }
         statusMessage = remotePlaying
@@ -1007,7 +1086,7 @@ final class AppCoordinator: ObservableObject {
 
     private func persistLikedOriginMap() {
         if let data = try? JSONEncoder().encode(likedOriginByKey) {
-            UserDefaults.standard.set(data, forKey: "liked_origin_map")
+            UserDefaults.standard.set(data, forKey: "liked_origin_map_v2_exact")
         }
     }
 
@@ -1181,7 +1260,7 @@ final class AppCoordinator: ObservableObject {
 
     private func persistLikeMatchCache() {
         if let data = try? JSONEncoder().encode(likeMatchCache) {
-            UserDefaults.standard.set(data, forKey: "like_match_cache")
+            UserDefaults.standard.set(data, forKey: "like_match_cache_v2_exact")
         }
     }
 
@@ -1197,13 +1276,14 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 非網易雲歌曲 → 網易雲 song id。先查快取，再搜尋匹配
-    /// （沿用換源的 matchNeteaseSong 評分與多組查詢，跨來源同步
-    /// 門檻 60 且歌名須高度相似，信心不足回 nil 不亂加）。
+    /// （與換源同一套原曲硬門檻：歌名全等/核心全等 + 歌手命中 +
+    /// 時長差 ≤8 秒 + 非變體版；不符合回 nil 不亂加）。
     private func matchedNeteaseSongId(for origin: Track) async -> String? {
         let cacheKey = "\(favoriteKey(origin))->\(SourceRegistry.neteaseId)"
         if let cached = likeMatchCache[cacheKey], !cached.isEmpty { return cached }
         let song = await matchNeteaseSong(name: origin.name, artist: origin.artist,
-                                          durationMs: origin.durationMs, minScore: 60)
+                                          durationMs: origin.durationMs,
+                                          album: origin.album)
         guard let song else { return nil }
         recordLikeMatch(origin: origin, targetChannelId: SourceRegistry.neteaseId,
                         targetId: song.idString)
@@ -1212,12 +1292,9 @@ final class AppCoordinator: ObservableObject {
 
     /// 非 Spotify 歌曲 → Spotify track id。先查快取，再以多組關鍵字
     /// 搜尋（歌名+歌手、去字尾歌名+歌手、只歌名、簡繁變體，
-    /// search limit 上限 10），彙整去重後統一評分：歌名全等 60 /
-    /// 去字尾全等 55 / 包含 45、歌手命中 30、時長差 ≤2 秒 20 /
-    /// ≤5 秒 15 / ≤8 秒 10 / ≤15 秒 5、差太多扣分，門檻 60；
-    /// 防誤加：歌名分須 ≥45，且歌手命中、時長差 ≤5 秒、或歌名
-    /// 幾乎全等且時長差 ≤10 秒，三者至少其一（歌手英文名/簡繁
-    /// 不同、時長差幾秒時不再直接判找不到）。
+    /// search limit 上限 10），彙整去重後統一套原曲硬門檻：
+    /// 歌名全等/核心全等、歌手必須命中、時長差 ≤8 秒、非變體版。
+    /// 舊版「歌名包含 45 + 時長接近」就能過，翻唱/鋼琴版會被加進最愛。
     private func matchedSpotifyTrackId(for origin: Track) async -> String? {
         let cacheKey = "\(favoriteKey(origin))->\(SourceRegistry.spotifyId)"
         if let cached = likeMatchCache[cacheKey], !cached.isEmpty { return cached }
@@ -1229,21 +1306,20 @@ final class AppCoordinator: ObservableObject {
                     candidates.append(item)
                 }
             }
-            // 已有幾乎確定是同一首的候選就不用再多查，省 API 次數
-            if candidates.contains(where: { Self.spotifyMatchScore(item: $0, origin: origin).score >= 95 }) {
+            // 已有幾乎不可能被超越的原曲候選（全等歌名+歌手+時長差≤2秒）
+            // 才提前結束；變體版已被硬拒絕，不會靠早停被選中。
+            if candidates.contains(where: {
+                let r = Self.spotifyMatchScore(item: $0, origin: origin)
+                return r.isExactOriginal && r.titleScore >= 60
+                    && (r.durationDiffSec ?? Int.max) <= 2
+            }) {
                 break
             }
         }
         let scored = candidates.map { item in
             (item: item, result: Self.spotifyMatchScore(item: item, origin: origin))
-        }
-        guard let best = scored.max(by: { $0.result.score < $1.result.score }),
-              best.result.score >= 60,
-              best.result.titleScore >= 45,
-              best.result.artistHit
-                || (best.result.durationDiffSec ?? Int.max) <= 5
-                || (best.result.titleScore >= 55
-                    && (best.result.durationDiffSec ?? Int.max) <= 10) else {
+        }.filter { $0.result.isExactOriginal }
+        guard let best = scored.max(by: { $0.result.score < $1.result.score }) else {
             return nil
         }
         recordLikeMatch(origin: origin, targetChannelId: SourceRegistry.spotifyId,
@@ -1256,6 +1332,21 @@ final class AppCoordinator: ObservableObject {
         var titleScore: Int
         var artistHit: Bool
         var durationDiffSec: Int?
+        /// 是否通過原曲硬門檻（歌名全等/核心全等 + 歌手命中 +
+        /// 時長差 ≤8 秒 + 非變體版）。換源/愛心同步只接受 true。
+        var isExactOriginal: Bool
+    }
+
+    /// 原曲硬門檻共用判定。時長任一邊缺失時，只接受歌名全等 + 歌手命中
+    /// （核心全等但時長未知不夠確定，寧可失敗也不播錯版）。
+    private static func exactOriginal(titleScore: Int, artistHit: Bool,
+                                      durationDiffSec: Int?,
+                                      variantMismatch: Bool) -> Bool {
+        guard !variantMismatch, artistHit else { return false }
+        if let diff = durationDiffSec {
+            return titleScore >= 55 && diff <= 8
+        }
+        return titleScore >= 60
     }
 
     private static func spotifyMatchScore(item: SpotifyTrackItem, origin: Track) -> MatchScore {
@@ -1264,13 +1355,23 @@ final class AppCoordinator: ObservableObject {
         let artistHit = artistMatches(originArtist: origin.artist,
                                       candidateArtists: item.artists)
         if artistHit { score += 30 }
-        score += AutoSourceSwitch.accompanimentPenalty(candidateText: item.name,
-                                                      originalTitle: origin.name)
+        let variantMismatch = AutoSourceSwitch.isVariantMismatch(
+            candidateText: item.name, originalTitle: origin.name)
+        if variantMismatch { score += AutoSourceSwitch.rejectedScore }
+        if let album = item.album, let originAlbum = origin.album,
+           normalizeForMatch(album) == normalizeForMatch(originAlbum),
+           !normalizeForMatch(album).isEmpty {
+            score += 10
+        }
         let duration = durationMatchScore(originDurationMs: origin.durationMs,
                                           candidateDurationMs: item.durationMs)
         score += duration.score
         return MatchScore(score: score, titleScore: titleScore,
-                          artistHit: artistHit, durationDiffSec: duration.diffSec)
+                          artistHit: artistHit, durationDiffSec: duration.diffSec,
+                          isExactOriginal: exactOriginal(
+                            titleScore: titleScore, artistHit: artistHit,
+                            durationDiffSec: duration.diffSec,
+                            variantMismatch: variantMismatch))
     }
 
     /// 多組搜尋關鍵字：原歌名+歌手、去字尾歌名+歌手、去字尾歌名、
@@ -1328,7 +1429,8 @@ final class AppCoordinator: ObservableObject {
                 withTemplate: " ")
         }
         let versionKeywords = ["live", "remix", "version", "remaster", "acoustic",
-                               "instrumental", "demo", "現場", "现场", "伴奏", "純音樂", "纯音乐"]
+                               "instrumental", "demo", "piano", "cover", "現場", "现场",
+                               "伴奏", "純音樂", "纯音乐", "鋼琴", "钢琴", "翻唱"]
         for separator in [" - ", " – ", " — "] {
             if let range = result.range(of: separator, options: .backwards) {
                 let suffix = result[range.upperBound...].lowercased()
@@ -1409,7 +1511,9 @@ final class AppCoordinator: ObservableObject {
         splitArtistNames(artist).first ?? artist.trimmingCharacters(in: .whitespaces)
     }
 
-    /// 任一原歌手名與候選歌手名互相包含（正規化含簡繁轉換後）即算命中。
+    /// 任一原歌手名與候選歌手名正規化（簡繁/全半形/去重音）後全等即命中；
+    /// 互相包含只在較短一方 ≥4 字時算（避免 "Lin" 命中 "Linda" 這種誤配，
+    /// 也容忍 "The Beatles" / "Beatles" 之類前後綴差異）。
     private static func artistMatches(originArtist: String, candidateArtists: [String]) -> Bool {
         let originNames = splitArtistNames(originArtist)
             .map { normalizeForMatch($0) }
@@ -1420,7 +1524,12 @@ final class AppCoordinator: ObservableObject {
             .map { normalizeForMatch($0) }
             .filter { !$0.isEmpty }
         return originNames.contains { originName in
-            candidateNames.contains { $0.contains(originName) || originName.contains($0) }
+            candidateNames.contains { candidate in
+                if candidate == originName { return true }
+                let shorter = min(candidate.count, originName.count)
+                return shorter >= 4
+                    && (candidate.contains(originName) || originName.contains(candidate))
+            }
         }
     }
 
@@ -1441,6 +1550,8 @@ final class AppCoordinator: ObservableObject {
     /// 換源成可本機播放的曲目，其餘來源原樣入列；一起聽同步換源後佇列。
     private func playTrackList(_ tracks: [Track], startAt index: Int,
                                failureMessage: String) async {
+        let listGeneration = beginPlayIntent()
+        shuffleEnabled = false
         clearSleepLocalPause()
         guard !tracks.isEmpty else { return }
         // 一起聽房間內剔除 Subsonic 曲目（成員沒有個人伺服器憑證，播不了）
@@ -1455,8 +1566,10 @@ final class AppCoordinator: ObservableObject {
             guard !tracks.isEmpty else { return }
         }
         var converted: [Track] = []
+        var skippedNames: [String] = []
         var startConvertedIndex: Int?
         for (i, track) in tracks.enumerated() {
+            guard isCurrentGeneration(listGeneration) else { return }
             if track.channelId == SourceRegistry.spotifyId {
                 let item = SpotifyTrackItem(
                     id: track.audioId, name: track.name,
@@ -1469,6 +1582,8 @@ final class AppCoordinator: ObservableObject {
                         startConvertedIndex = converted.count
                     }
                     converted.append(playable)
+                } else {
+                    skippedNames.append(track.name)
                 }
             } else {
                 if i >= index, startConvertedIndex == nil {
@@ -1477,18 +1592,25 @@ final class AppCoordinator: ObservableObject {
                 converted.append(track)
             }
         }
+        guard isCurrentGeneration(listGeneration) else { return }
         guard !converted.isEmpty else {
             statusMessage = failureMessage
             return
         }
+        if !skippedNames.isEmpty {
+            let shown = skippedNames.prefix(3).joined(separator: "、")
+            statusMessage = "照順序播放，跳過 \(skippedNames.count) 首找不到原曲：\(shown)\(skippedNames.count > 3 ? "…" : "")"
+        }
         queue = converted
         currentIndex = min(startConvertedIndex ?? 0, queue.count - 1)
         guard let track = currentTrack else { return }
-        startTask?.cancel()
+        let generation = listGeneration
         startTask = Task { [weak self] in
             guard let self else { return }
-            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true)
-            guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true,
+                                           generation: generation)
+            guard ok, self.isCurrentGeneration(generation),
+                  self.ltw.isInRoom, let cur = self.currentTrack else { return }
             self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                   positionMs: 0, shouldPlay: true,
                                   repeatMode: self.repeatMode, shuffleEnabled: self.shuffleEnabled)
@@ -1790,13 +1912,23 @@ final class AppCoordinator: ObservableObject {
     }
 
     func leaveRoom() {
-        startTask?.cancel()
+        beginPlayIntent()
         startTask = nil
         clearSleepLocalPause()
-        Task { await ltw.leave() }
+        // 同步清除本地房間身分，UI 立刻回到未入房（可馬上加入新房間）；
+        // 通知伺服器在背景完成，不讓網路延遲卡住離開動作。
+        if let detached = ltw.detachRoomForLeave() {
+            Task { await ltw.notifyLeave(detached) }
+        }
         isController = false
         restorePlaybackRatePreference()
         statusMessage = "已離開房間"
+    }
+
+    /// App 回到前景時驗證一起聽房間身分，避免幽靈房間擋住加入新房。
+    func validateRoomPresence() {
+        guard ltw.isInRoom else { return }
+        Task { await ltw.validatePresenceOnForeground() }
     }
 
     // MARK: - LTW event handling
@@ -1811,7 +1943,7 @@ final class AppCoordinator: ObservableObject {
             }
 
         case .stateUpdated(let state, let expected, _, let causedBy):
-            let causedByMe = (causedBy?["userUuid"] as? String) == ltw.userUuid
+            let causedByMe = (causedBy?["userUuid"] as? String) == ltw.activeUserUuid
             if let state {
                 applyRemoteState(state, expectedPositionMs: expected,
                                  receivedAtMs: receivedAt, causedByMe: causedByMe)
@@ -1836,6 +1968,15 @@ final class AppCoordinator: ObservableObject {
                 statusMessage = "房間已關閉"
             }
             Task { await ltw.leave() }
+
+        case .roomStaleCleared(let reason):
+            // 舊房間殘留狀態已清除：退出房間身分但不暫停本機播放，
+            // 使用者可直接建立/加入新房間。
+            isController = false
+            clearSleepLocalPause()
+            restorePlaybackRatePreference()
+            statusMessage = reason.map { "\($0)，已退出舊房間，可加入新房間" }
+                ?? "已退出舊房間，可加入新房間"
 
         case .controlResult(let ok, let message, _):
             if !ok {
@@ -1902,12 +2043,15 @@ final class AppCoordinator: ObservableObject {
         let sameTrack = engine.currentTrack?.stableKey == track.stableKey
             && engine.currentTrack?.audioId == track.audioId
         if !sameTrack {
-            startTask?.cancel()
+            // 房間切歌是新的播放意圖：作廢本機未完成的舊換源/解析，
+            // 避免舊音訊晚到蓋掉房間當前曲目。
+            let generation = beginPlayIntent()
             let received = receivedAtMs
             startTask = Task { [weak self] in
                 guard let self else { return }
                 let extra = shouldPlay ? max(0, LTWClient.nowMs() - received) : 0
-                await self.startLocal(track: track, startAtMs: target + extra, shouldPlay: shouldPlay)
+                await self.startLocal(track: track, startAtMs: target + extra,
+                                      shouldPlay: shouldPlay, generation: generation)
             }
             return
         }
@@ -1956,14 +2100,22 @@ final class AppCoordinator: ObservableObject {
             return
         }
         guard !queue.isEmpty else { return }
-        let next = (currentIndex + 1) % queue.count
-        currentIndex = next
+        // 順序模式播到最後一首且非列表迴圈時停住，不繞回第一首假裝隨機；
+        // 隨機模式才跳隨機首（nextQueueIndex）。
+        if !shuffleEnabled, repeatMode != 2, currentIndex >= queue.count - 1 {
+            isPlaying = false
+            engine.pause()
+            refreshNowPlaying()
+            return
+        }
+        let generation = beginPlayIntent()
+        currentIndex = nextQueueIndex()
         guard let nextTrack = currentTrack else { return }
-        startTask?.cancel()
         startTask = Task { [weak self] in
             guard let self else { return }
-            await self.startLocal(track: nextTrack, startAtMs: 0, shouldPlay: true)
-            if self.ltw.isInRoom {
+            await self.startLocal(track: nextTrack, startAtMs: 0, shouldPlay: true,
+                                  generation: generation)
+            if self.isCurrentGeneration(generation), self.ltw.isInRoom {
                 let isCtrl = self.isController
                 self.ltw.sendTrackFinished(
                     finishedStableKey: finished.stableKey,
@@ -2507,16 +2659,17 @@ final class AppCoordinator: ObservableObject {
         if Task.isCancelled { return }
         let position = max(0, positionMs)
         let key = trackKey(track)
-        startTask?.cancel()
+        let generation = beginPlayIntent()
         startTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.isCurrentGeneration(generation) else { return }
             // 1. 備用候選流（原版 fallbackCandidates）
             if var backups = self.backupStreams[key], !backups.isEmpty {
                 let next = backups.removeFirst()
                 self.backupStreams[key] = backups
                 self.consecutivePlayFailures = 0
                 _ = await self.applyResolution(track: track, audio: next, startAtMs: position,
-                                               shouldPlay: true, preserveBackup: true)
+                                               shouldPlay: true, preserveBackup: true,
+                                               generation: generation)
                 if self.ltw.isInRoom, self.isController, let cur = self.currentTrack {
                     self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                           positionMs: self.positionMs, shouldPlay: true,
@@ -2535,10 +2688,11 @@ final class AppCoordinator: ObservableObject {
                 // 重新整理時不重用離線下載檔（可能正是它損壞），改解析線上音源。
                 let result = await self.resolveStream(for: track, failedBiliCandidate: failedBili,
                                                       allowDownloadedFile: false)
-                if case .success(let audio) = result, !Task.isCancelled {
+                if case .success(let audio) = result, !Task.isCancelled,
+                   self.isCurrentGeneration(generation) {
                     self.consecutivePlayFailures = 0
                     _ = await self.applyResolution(track: track, audio: audio, startAtMs: position,
-                                                   shouldPlay: true)
+                                                   shouldPlay: true, generation: generation)
                     if self.ltw.isInRoom, self.isController, let cur = self.currentTrack {
                         self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                               positionMs: self.positionMs, shouldPlay: true,
@@ -2584,13 +2738,16 @@ final class AppCoordinator: ObservableObject {
             isPlaying = false
             return
         }
+        let generation = beginPlayIntent()
         currentIndex = nextIndex
         guard let nextTrack = currentTrack else { return }
-        startTask?.cancel()
         startTask = Task { [weak self] in
             guard let self else { return }
-            let ok = await self.startLocal(track: nextTrack, startAtMs: 0, shouldPlay: shouldPlay)
-            guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+            let ok = await self.startLocal(track: nextTrack, startAtMs: 0,
+                                           shouldPlay: shouldPlay,
+                                           generation: generation)
+            guard ok, self.isCurrentGeneration(generation),
+                  self.ltw.isInRoom, let cur = self.currentTrack else { return }
             self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                   positionMs: 0, shouldPlay: shouldPlay,
                                   repeatMode: self.repeatMode, shuffleEnabled: self.shuffleEnabled)
@@ -2604,11 +2761,13 @@ final class AppCoordinator: ObservableObject {
         currentIndex = min(max(0, index), queue.count - 1)
         recordRecent(songs: songs, index: currentIndex)
         guard let track = currentTrack else { return }
-        startTask?.cancel()
+        let generation = beginPlayIntent()
         startTask = Task { [weak self] in
             guard let self else { return }
-            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true)
-            guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true,
+                                           generation: generation)
+            guard ok, self.isCurrentGeneration(generation),
+                  self.ltw.isInRoom, let cur = self.currentTrack else { return }
             self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                   positionMs: 0, shouldPlay: true,
                                   repeatMode: self.repeatMode, shuffleEnabled: self.shuffleEnabled)
@@ -2641,11 +2800,13 @@ final class AppCoordinator: ObservableObject {
         queue = videos.map { $0.track }
         currentIndex = min(max(0, index), queue.count - 1)
         guard let track = currentTrack else { return }
-        startTask?.cancel()
+        let generation = beginPlayIntent()
         startTask = Task { [weak self] in
             guard let self else { return }
-            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true)
-            guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true,
+                                           generation: generation)
+            guard ok, self.isCurrentGeneration(generation),
+                  self.ltw.isInRoom, let cur = self.currentTrack else { return }
             self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                   positionMs: 0, shouldPlay: true,
                                   repeatMode: self.repeatMode, shuffleEnabled: self.shuffleEnabled)
@@ -2658,11 +2819,13 @@ final class AppCoordinator: ObservableObject {
         queue = items.map { $0.track }
         currentIndex = min(max(0, index), queue.count - 1)
         guard let track = currentTrack else { return }
-        startTask?.cancel()
+        let generation = beginPlayIntent()
         startTask = Task { [weak self] in
             guard let self else { return }
-            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true)
-            guard ok, self.ltw.isInRoom, let cur = self.currentTrack else { return }
+            let ok = await self.startLocal(track: track, startAtMs: 0, shouldPlay: true,
+                                           generation: generation)
+            guard ok, self.isCurrentGeneration(generation),
+                  self.ltw.isInRoom, let cur = self.currentTrack else { return }
             self.ltw.sendSetTrack(track: cur, queue: self.queue, currentIndex: self.currentIndex,
                                   positionMs: 0, shouldPlay: true,
                                   repeatMode: self.repeatMode, shuffleEnabled: self.shuffleEnabled)
@@ -2682,12 +2845,25 @@ final class AppCoordinator: ObservableObject {
     //   同步仍走既有 sendSetTrack。
 
     /// 在 Spotify 播放（Web API Player 控制）。在房間內時自動改走換源同步。
+    /// 帶 list 時照清單順序播：歌單用 context_uri + offset，其餘清單
+    /// （收藏/搜尋）用照順序的 uris + offset，並明確關閉 Spotify 隨機。
+    /// 舊版只送單首 uri 又沒關隨機，Spotify 自己的隨機/自動播放就接管，
+    /// 造成「不會照順序、變成隨機」。
     /// 回傳 nil 表示成功，否則為要顯示給使用者的錯誤/提示文案。
-    func playOnSpotify(_ item: SpotifyTrackItem) async -> String? {
+    func playOnSpotify(_ item: SpotifyTrackItem,
+                       list: [SpotifyTrackItem]? = nil,
+                       startAt index: Int = 0,
+                       contextUri: String? = nil) async -> String? {
         if ltw.isInRoom {
             statusMessage = "一起聽房間內改用換源播放，同步給所有成員"
+            if let list, list.count > 1 {
+                return await playSpotifyListViaAlternateSource(list, startAt: index)
+            }
             return await playSpotifyViaAlternateSource(item)
         }
+        let generation = beginPlayIntent()
+        // 從清單點歌預設照順序：本 App 隨機開關一併關閉，避免兩邊不一致。
+        shuffleEnabled = false
         do {
             // 避免雙重聲音：先暫停本機播放（不動佇列/一起聽狀態）
             if isPlaying {
@@ -2695,15 +2871,21 @@ final class AppCoordinator: ObservableObject {
                 isPlaying = false
                 refreshNowPlaying()
             }
-            try await spotify.playOnSpotify(track: item)
+            if let list, !list.isEmpty {
+                try await spotify.playOnSpotify(items: list, startAt: index,
+                                                contextUri: contextUri)
+            } else {
+                try await spotify.playOnSpotify(track: item)
+            }
+            guard isCurrentGeneration(generation) else { return nil }
             // 完整歌曲由 Spotify App 播，鎖定畫面資訊由 Spotify 提供；
             // 清掉本機 Now Playing 避免顯示錯誤曲目。
             nowPlaying.clear()
-            statusMessage = "正在 Spotify 播放：\(item.name)"
+            statusMessage = "正在 Spotify 照順序播放：\(item.name)"
             return nil
         } catch {
             let message = error.localizedDescription
-            statusMessage = message
+            if isCurrentGeneration(generation) { statusMessage = message }
             return message
         }
     }
@@ -2737,63 +2919,87 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// 換源播放單首 Spotify 歌曲：在本 App 內聽完整版（網易雲優先，B站備援）。
+    /// 只接受原曲（見匹配硬門檻）；找不到原曲就失敗，不播鋼琴版/翻唱。
     /// 在一起聽房間內會把換源後曲目同步給所有成員。
     @discardableResult
     func playSpotifyViaAlternateSource(_ item: SpotifyTrackItem) async -> String? {
-        statusMessage = "正在換源匹配：\(item.name)…"
+        let generation = beginPlayIntent()
+        shuffleEnabled = false
+        statusMessage = "正在換源匹配原曲：\(item.name)…"
         guard let converted = await convertSpotifyToPlayable(item) else {
-            let message = "換源失敗：網易雲/B站都找不到「\(item.name) - \(item.artistText)」，可改用「在 Spotify 開啟」"
+            guard isCurrentGeneration(generation) else { return nil }
+            let message = "換源失敗：網易雲/B站都找不到原曲「\(item.name) - \(item.artistText)」（鋼琴版/翻唱等變體版不採用），可改用「在 Spotify 開啟」"
             statusMessage = message
             return message
         }
+        // 換源期間使用者已切到別首：丟棄這次結果，不覆蓋佇列。
+        guard isCurrentGeneration(generation) else { return nil }
         queue = [converted]
         currentIndex = 0
-        let ok = await startLocal(track: converted, startAtMs: 0, shouldPlay: true)
-        if ltw.isInRoom, let cur = currentTrack {
+        let ok = await startLocal(track: converted, startAtMs: 0, shouldPlay: true,
+                                  generation: generation)
+        guard isCurrentGeneration(generation) else { return nil }
+        if ok, ltw.isInRoom, let cur = currentTrack {
             ltw.sendSetTrack(track: cur, queue: queue, currentIndex: currentIndex,
                              positionMs: 0, shouldPlay: true,
                              repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
         }
         if ok {
             statusMessage = ltw.isInRoom
-                ? "已換源播放並同步到一起聽：\(item.name)"
-                : "已換源播放：\(item.name)"
+                ? "已換源播放原曲並同步到一起聽：\(converted.name) - \(converted.artist)"
+                : "已換源播放原曲：\(converted.name) - \(converted.artist)"
             return nil
         }
         return statusMessage.isEmpty ? "換源後仍無法播放" : statusMessage
     }
 
-    /// 換源播放一整批 Spotify 歌曲（歌單/收藏）：逐首匹配網易雲/B站，
-    /// 佇列只放換源成功、可在本機播放的曲目，因此一起聽同步後成員都能播。
+    /// 換源播放一整批 Spotify 歌曲（歌單/收藏）：照清單顯示順序逐首
+    /// 匹配原曲，從 startAt 那首開始播；佇列只放換源成功、可在本機
+    /// 播放的曲目，一起聽同步後成員都能播。找不到原曲的歌會跳過，
+    /// 並在狀態訊息明說跳過哪幾首，不無聲跳序讓人以為隨機。
     @discardableResult
     func playSpotifyListViaAlternateSource(_ items: [SpotifyTrackItem], startAt index: Int = 0) async -> String? {
         guard !items.isEmpty else { return "沒有可播放的歌曲" }
+        let generation = beginPlayIntent()
+        shuffleEnabled = false
         var converted: [Track] = []
+        var skippedNames: [String] = []
         var startConvertedIndex: Int?
         for (i, item) in items.enumerated() {
-            statusMessage = "換源匹配中 \(i + 1)/\(items.count)：\(item.name)"
+            guard isCurrentGeneration(generation) else { return nil }
+            statusMessage = "換源匹配原曲中 \(i + 1)/\(items.count)：\(item.name)"
             if let track = await convertSpotifyToPlayable(item) {
                 if i >= index, startConvertedIndex == nil {
                     startConvertedIndex = converted.count
                 }
                 converted.append(track)
+            } else {
+                skippedNames.append(item.name)
             }
         }
+        guard isCurrentGeneration(generation) else { return nil }
         guard !converted.isEmpty else {
-            let message = "換源失敗：這批歌曲在網易雲/B站都找不到"
+            let message = "換源失敗：這批歌曲在網易雲/B站都找不到原曲（變體版不採用）"
             statusMessage = message
             return message
         }
         queue = converted
         currentIndex = min(startConvertedIndex ?? 0, queue.count - 1)
         guard let track = currentTrack else { return "換源失敗" }
-        let ok = await startLocal(track: track, startAtMs: 0, shouldPlay: true)
-        if ltw.isInRoom, let cur = currentTrack {
+        let ok = await startLocal(track: track, startAtMs: 0, shouldPlay: true,
+                                  generation: generation)
+        guard isCurrentGeneration(generation) else { return nil }
+        if ok, ltw.isInRoom, let cur = currentTrack {
             ltw.sendSetTrack(track: cur, queue: queue, currentIndex: currentIndex,
                              positionMs: 0, shouldPlay: true,
                              repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
         }
-        statusMessage = "已換源 \(converted.count)/\(items.count) 首\(ltw.isInRoom ? "，並同步到一起聽" : "")"
+        var message = "已照順序換源 \(converted.count)/\(items.count) 首\(ltw.isInRoom ? "，並同步到一起聽" : "")"
+        if !skippedNames.isEmpty {
+            let shown = skippedNames.prefix(3).joined(separator: "、")
+            message += "；跳過 \(skippedNames.count) 首找不到原曲：\(shown)\(skippedNames.count > 3 ? "…" : "")"
+        }
+        statusMessage = message
         return ok ? nil : (statusMessage.isEmpty ? "換源後仍無法播放" : statusMessage)
     }
 
@@ -2806,50 +3012,55 @@ final class AppCoordinator: ObservableObject {
         persistLikedOriginMap()
     }
 
-    /// Spotify 曲目 → 可在本機播放的曲目（網易雲優先，其次 B站）。
-    /// 保留 Spotify 的封面/專輯/時長顯示；網易雲身份讓歌詞與既有
-    /// 版權自動換源（AutoSourceSwitch）照常運作。
+    /// Spotify 曲目 → 可在本機播放的原曲（網易雲優先，其次 B站）。
+    /// 顯示身分保留實際音源的歌名/歌手/專輯/時長，不再用 Spotify 資訊
+    /// 覆蓋——舊版覆蓋後，播到錯歌也看不出來。愛心仍以 Spotify 原曲為準
+    /// （recordLikedOrigin 對映），封面優先用 Spotify 的完整封面。
     private func convertSpotifyToPlayable(_ item: SpotifyTrackItem) async -> Track? {
         if let song = await matchNeteaseSong(name: item.name, artist: item.artistText,
-                                             durationMs: item.durationMs) {
+                                             durationMs: item.durationMs,
+                                             album: item.album) {
             var track = song.track
-            // 顯示資訊以 Spotify 為準（封面較完整），audioId 保持網易雲以便抓歌詞/音源
-            track.name = item.name
-            track.artist = item.artistText
-            track.album = item.album ?? song.album
             track.coverUrl = item.coverUrl ?? song.coverUrl
-            track.durationMs = item.durationMs ?? song.durationMs
             recordLikedOrigin(converted: track, spotifyItem: item)
             return track
         }
-        // B站備援：歌名+歌手搜尋，取標題命中且時長接近者
-        let keyword = "\(item.name) \(item.artists.first ?? "")"
-            .trimmingCharacters(in: .whitespaces)
-        if let videos = try? await bilibili.search(keyword: keyword, page: 1, pageSize: 20),
-           let best = videos.max(by: {
-               biliMatchScore($0, item: item) < biliMatchScore($1, item: item)
-           }),
-           biliMatchScore(best, item: item) >= 40 {
+        // B站備援：多組查詢彙整去重，只接受通過原曲硬門檻者
+        // （標題含完整歌名 + 歌手、非變體版、時長差 ≤15 秒）。
+        var seenBvid: Set<String> = []
+        var candidates: [BiliVideo] = []
+        let firstArtist = item.artists.first ?? ""
+        for keyword in ["\(item.name) \(firstArtist)",
+                        "\(firstArtist) \(item.name)",
+                        item.name] {
+            let trimmed = keyword.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            if let videos = try? await bilibili.search(keyword: trimmed, page: 1, pageSize: 20) {
+                for video in videos where seenBvid.insert(video.bvid).inserted {
+                    candidates.append(video)
+                }
+            }
+        }
+        let scored = candidates
+            .map { (video: $0, score: biliMatchScore($0, item: item)) }
+            .filter { $0.score >= AutoSourceSwitch.minAcceptScore }
+        if let best = scored.max(by: { $0.score < $1.score })?.video {
             var track = best.track
-            track.name = item.name
-            track.artist = item.artistText
-            track.album = item.album
             track.coverUrl = item.coverUrl ?? best.coverUrl
-            track.durationMs = item.durationMs ?? track.durationMs
             recordLikedOrigin(converted: track, spotifyItem: item)
             return track
         }
         return nil
     }
 
-    /// 以歌名+歌手在網易雲找同一首（換源、Spotify 歌詞、愛心跨來源同步共用）。
-    /// 多組關鍵字依序搜尋彙整去重（原歌名+歌手、去字尾+歌手、只歌名、
-    /// 簡繁變體），評分與 Spotify 匹配一致：歌名全等 60 / 去字尾全等 55 /
-    /// 包含 45、歌手命中 30、時長接近 20/15/10/5、差太多扣分。
-    /// minScore 預設 50（換源）；愛心同步會加到帳號收藏，門檻 60，
-    /// 且歌名分須 ≥40，避免只靠歌手+時長誤配。
+    /// 以歌名+歌手在網易雲找原曲（換源、Spotify 歌詞、愛心跨來源同步共用）。
+    /// 多組關鍵字搜尋彙整去重後統一套原曲硬門檻：歌名全等/核心全等、
+    /// 歌手必須命中、時長差 ≤8 秒、非變體版（鋼琴/翻唱/伴奏/Live/Remix…）。
+    /// 舊版 minScore 50 + 歌名包含 40 就過、歌手不用命中，翻唱與鋼琴版
+    /// 因此被選中；且分數 ≥95 就早停，真正的原曲可能還沒被搜到。
+    /// 現在只在「全等歌名+歌手+時長差≤2秒」這種不可能被超越時才早停。
     private func matchNeteaseSong(name: String, artist: String, durationMs: Int?,
-                                  minScore: Int = 50) async -> NeteaseSong? {
+                                  album: String? = nil) async -> NeteaseSong? {
         var seenIds: Set<Int64> = []
         var candidates: [NeteaseSong] = []
         for keyword in Self.matchQueries(name: name, artist: artist) {
@@ -2859,8 +3070,10 @@ final class AppCoordinator: ObservableObject {
                 }
             }
             if candidates.contains(where: {
-                Self.neteaseMatchScore(song: $0, name: name, artist: artist,
-                                       durationMs: durationMs).score >= 95
+                let r = Self.neteaseMatchScore(song: $0, name: name, artist: artist,
+                                               durationMs: durationMs, album: album)
+                return r.isExactOriginal && r.titleScore >= 60
+                    && (r.durationDiffSec ?? Int.max) <= 2
             }) {
                 break
             }
@@ -2868,51 +3081,51 @@ final class AppCoordinator: ObservableObject {
         let scored = candidates.map { song in
             (song: song, result: Self.neteaseMatchScore(song: song, name: name,
                                                         artist: artist,
-                                                        durationMs: durationMs))
-        }
-        guard let best = scored.max(by: { $0.result.score < $1.result.score }),
-              best.result.score >= minScore,
-              best.result.titleScore >= 40 else {
-            return nil
-        }
-        return best.song
+                                                        durationMs: durationMs,
+                                                        album: album))
+        }.filter { $0.result.isExactOriginal }
+        return scored.max(by: { $0.result.score < $1.result.score })?.song
     }
 
     private static func neteaseMatchScore(song: NeteaseSong, name: String,
-                                          artist: String, durationMs: Int?) -> MatchScore {
+                                          artist: String, durationMs: Int?,
+                                          album: String? = nil) -> MatchScore {
         let titleScore = titleMatchScore(candidate: song.name, target: name)
         var score = titleScore
         let artistHit = artistMatches(originArtist: artist,
                                       candidateArtists: song.artists)
         if artistHit { score += 30 }
-        score += AutoSourceSwitch.accompanimentPenalty(candidateText: song.name,
-                                                      originalTitle: name)
+        let variantMismatch = AutoSourceSwitch.isVariantMismatch(
+            candidateText: song.name, originalTitle: name)
+        if variantMismatch { score += AutoSourceSwitch.rejectedScore }
+        if let album, let songAlbum = song.album,
+           !normalizeForMatch(album).isEmpty,
+           normalizeForMatch(album) == normalizeForMatch(songAlbum) {
+            score += 10
+        }
         let duration = durationMatchScore(originDurationMs: durationMs,
                                           candidateDurationMs: song.durationMs)
         score += duration.score
         return MatchScore(score: score, titleScore: titleScore,
-                          artistHit: artistHit, durationDiffSec: duration.diffSec)
+                          artistHit: artistHit, durationDiffSec: duration.diffSec,
+                          isExactOriginal: exactOriginal(
+                            titleScore: titleScore, artistHit: artistHit,
+                            durationDiffSec: duration.diffSec,
+                            variantMismatch: variantMismatch))
     }
 
+    /// Spotify → B站原曲評分，與網易雲自動換 B站共用 AutoSourceSwitch
+    /// 硬門檻（標題含完整歌名 + 歌手、非變體版、時長差 ≤15 秒）。
+    /// 舊版門檻只有 40，標題包含歌名 50 分就過，鋼琴版直接勝出。
     private func biliMatchScore(_ video: BiliVideo, item: SpotifyTrackItem) -> Int {
-        var score = 0
-        let title = Self.normalizeForMatch(video.name)
-        let targetName = Self.normalizeForMatch(item.name)
-        if title.contains(targetName) { score += 50 }
-        if let first = item.artists.first,
-           title.contains(Self.normalizeForMatch(first))
-            || Self.normalizeForMatch(video.author).contains(Self.normalizeForMatch(first)) {
-            score += 25
-        }
-        score += AutoSourceSwitch.accompanimentPenalty(candidateText: video.name,
-                                                      originalTitle: item.name)
-        if let durationMs = item.durationMs, let sec = video.durationSeconds {
-            let diff = abs(durationMs / 1000 - sec)
-            if diff <= 5 { score += 25 }
-            else if diff <= 15 { score += 10 }
-            else if diff > 60 { score -= 20 }
-        }
-        return score
+        let track = Track.spotify(id: item.id, name: item.name,
+                                  artist: item.artistText, album: item.album,
+                                  durationMs: item.durationMs,
+                                  coverUrl: item.coverUrl,
+                                  previewUrl: item.previewUrl)
+        return AutoSourceSwitch.score(track: track, title: video.name,
+                                      author: video.author,
+                                      durationSec: video.durationSeconds ?? 0)
     }
 
     /// 比對用正規化：簡體→繁體（兩邊都轉，簡繁差異消失）、
@@ -2946,9 +3159,8 @@ final class AppCoordinator: ObservableObject {
             // 依序認 TTML / LRC。
             if let result = try? await netease.lyrics(id: track.audioId) {
                 let yrc = LyricParser.parseYRC(result.yrc, translated: result.translated)
-                loaded = !yrc.isEmpty
-                    ? yrc
-                    : LyricParser.parseAuto(result.lrc, translated: result.translated)
+                let lrc = LyricParser.parseAuto(result.lrc, translated: result.translated)
+                loaded = LyricParser.choose(yrc: yrc, lrc: lrc)
             }
         case SourceRegistry.bilibiliId:
             loaded = await bilibili.subtitleLyrics(bvid: track.audioId, cid: track.subAudioId)
@@ -2960,9 +3172,8 @@ final class AppCoordinator: ObservableObject {
                                                     durationMs: track.durationMs),
                let result = try? await netease.lyrics(id: matched.idString) {
                 let yrc = LyricParser.parseYRC(result.yrc, translated: result.translated)
-                loaded = !yrc.isEmpty
-                    ? yrc
-                    : LyricParser.parseAuto(result.lrc, translated: result.translated)
+                let lrc = LyricParser.parseAuto(result.lrc, translated: result.translated)
+                loaded = LyricParser.choose(yrc: yrc, lrc: lrc)
             }
         default:
             loaded = []
@@ -2970,8 +3181,9 @@ final class AppCoordinator: ObservableObject {
         // 競態保護：載入期間已切歌時不要把舊歌詞蓋到新曲目上
         guard currentTrack?.stableKey == expectedKey
                 || engine.currentTrack?.stableKey == expectedKey else { return }
-        lyrics = loaded
-        activeLyricIndex = LyricParser.activeIndex(for: positionMs, in: lyrics)
+        lyrics = LyricParser.normalized(loaded)
+        let idx = LyricParser.activeIndex(for: positionMs, in: lyrics)
+        if idx != activeLyricIndex { activeLyricIndex = idx }
     }
 
     private func sameTrack(_ a: Track, _ b: Track) -> Bool {

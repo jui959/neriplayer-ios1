@@ -276,7 +276,7 @@ struct PlayerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.caption.weight(.semibold))
-                    Text("已換源：\(label)")
+                    Text(label.hasPrefix("實際音源") ? label : "已換源：\(label)")
                         .font(.caption.weight(.medium))
                 }
                 .padding(.horizontal, 12)
@@ -791,7 +791,7 @@ private struct LyricsScrollView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
                         lyricRow(idx: idx, line: line)
                             .id(idx)

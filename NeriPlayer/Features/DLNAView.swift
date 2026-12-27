@@ -41,7 +41,7 @@ struct DLNACastView: View {
                 Section {
                     Label("一起聽房間內禁用 DLNA 投送", systemImage: "person.2.slash")
                         .foregroundStyle(.orange)
-                    Text("投送隻影響本機裝置，會讓你與房間成員聽到的進度/來源不一致；請先離開一起聽房間再投送。")
+                    Text("投送只影響本機裝置，會讓你與房間成員聽到的進度/來源不一致；請先離開一起聽房間再投送。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

@@ -131,8 +131,8 @@ struct SpotifyBrowseView: View {
                     .padding(.horizontal, 16)
 
                     VStack(spacing: 0) {
-                        ForEach(items) { item in
-                            SpotifyTrackRow(item: item)
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                            SpotifyTrackRow(item: item, list: items, index: index)
                             Divider().padding(.leading, 76)
                         }
                     }
@@ -345,6 +345,11 @@ struct SpotifyTrackRow: View {
     @EnvironmentObject var app: AppCoordinator
     @Environment(\.openURL) private var openURL
     let item: SpotifyTrackItem
+    /// 所在清單與序號：點歌照清單順序播（舊版只播單首，Spotify 隨機接管）。
+    var list: [SpotifyTrackItem] = []
+    var index: Int = 0
+    /// 在歌單內時帶 playlist id，Spotify 端用 context_uri 照歌單順序續播。
+    var playlistId: String? = nil
 
     @State private var alertMessage: String?
     @State private var showAlert = false
@@ -380,7 +385,7 @@ struct SpotifyTrackRow: View {
             // 換源播放：在本 App 內聽完整版（一起聽同步也走這條）
             Button {
                 Task {
-                    if let message = await app.playSpotifyViaAlternateSource(item) {
+                    if let message = await app.playSpotifyListViaAlternateSource(list.isEmpty ? [item] : list, startAt: index) {
                         alertMessage = message
                         showAlert = true
                     }
@@ -401,7 +406,7 @@ struct SpotifyTrackRow: View {
                 }
                 Button {
                     Task {
-                        if let message = await app.playSpotifyViaAlternateSource(item) {
+                        if let message = await app.playSpotifyListViaAlternateSource(list.isEmpty ? [item] : list, startAt: index) {
                             alertMessage = message
                             showAlert = true
                         }
@@ -436,7 +441,7 @@ struct SpotifyTrackRow: View {
             }
             Button("換源播放") {
                 Task {
-                    if let message = await app.playSpotifyViaAlternateSource(item) {
+                    if let message = await app.playSpotifyListViaAlternateSource(list.isEmpty ? [item] : list, startAt: index) {
                         alertMessage = message
                         showAlert = true
                     }
@@ -448,10 +453,13 @@ struct SpotifyTrackRow: View {
         }
     }
 
-    /// 點歌預設動作：房間內換源同步；房間外控制 Spotify 播放。
+    /// 點歌預設動作：房間內換源同步；房間外控制 Spotify 照清單順序播放。
     private func primaryPlay() {
         Task {
-            if let message = await app.playOnSpotify(item) {
+            let contextUri = playlistId.map { "spotify:playlist:\($0)" }
+            if let message = await app.playOnSpotify(
+                item, list: list.isEmpty ? nil : list,
+                startAt: index, contextUri: contextUri) {
                 alertMessage = message
                 showAlert = true
             }
@@ -526,8 +534,9 @@ struct SpotifyPlaylistView: View {
                     .padding(.horizontal, 16)
 
                     VStack(spacing: 0) {
-                        ForEach(tracks) { item in
-                            SpotifyTrackRow(item: item)
+                        ForEach(Array(tracks.enumerated()), id: \.element.id) { index, item in
+                            SpotifyTrackRow(item: item, list: tracks, index: index,
+                                            playlistId: playlist.id)
                             Divider().padding(.leading, 76)
                         }
                     }

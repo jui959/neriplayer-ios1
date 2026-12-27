@@ -39,6 +39,16 @@ struct RoomView: View {
                     if app.ltw.isInRoom {
                         roomCard
                         membersCard
+                        if !app.ltw.isConnected {
+                            // 連線已斷的舊房間不擋路：可直接加入/建立新房間，
+                            // 加入前會先完整退出舊房間（幽靈狀態一併清除）。
+                            Text("與舊房間的連線已斷開，可直接加入新房間，或離開舊房間後再加入。")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            joinCard
+                            createCard
+                        }
                     } else {
                         createCard
                         joinCard
@@ -171,7 +181,7 @@ struct RoomView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("房間號 \(rid)", systemImage: "link")
                     .font(.headline)
-                Text("你是聽眾，邀請連結由房主分享。")
+                Text(app.ltw.isController ? "伺服器未提供邀請金鑰，暫時無法產生邀請連結；請離開後重新建立房間。" : "你是聽眾，邀請連結由房主分享。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

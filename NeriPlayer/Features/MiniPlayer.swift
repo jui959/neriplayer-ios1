@@ -11,7 +11,10 @@ struct MiniPlayer: View {
 
     /// 音源徽標：自動換源/本地音源標籤，或當前曲目自身音源（B站 / YouTube）
     private var audioBadge: String? {
-        if let label = app.activeAudioSourceLabel, !label.isEmpty { return label }
+        if let label = app.activeAudioSourceLabel, !label.isEmpty {
+            // 完整實際音源身分在播放頁顯示；迷你欄只顯示來源別，避免擠爆
+            return label.components(separatedBy: " · ").first ?? label
+        }
         let channel = app.currentTrack?.channelId
         if channel == SourceRegistry.bilibiliId { return "B站音源" }
         if channel == SourceRegistry.youtubeMusicId { return "YouTube" }
