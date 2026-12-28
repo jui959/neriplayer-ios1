@@ -3,9 +3,10 @@ import SwiftUI
 // MARK: - Spotify 瀏覽（探索頁「Spotify」來源）
 //
 // 播放方式（官方限制，見 SpotifyAPI 說明）：
-// - 點歌預設：在 Spotify 播放（Web API Player 控制，需 Premium + 可用裝置）；
-//   一起聽房間內自動改走換源播放並同步給成員。
-// - 「換源播放」：歌名+歌手到網易雲/B站找同一首，在本 App 內聽完整版。
+// - 點歌預設：換源播放（歌名+歌手到網易雲/B站找原曲，在本 App 內聽，
+//   照清單順序從點的那首播；一起聽房間內同步給成員）。
+// - 「在 Spotify 播放」只在選單明確選時才走 Web API Player 控制
+//   （需 Premium + 可用裝置），點歌本身不會跳「找不到裝置」。
 // - 「在 Spotify 開啟」：跳轉 Spotify App / 網頁。
 
 struct SpotifyBrowseView: View {
@@ -353,6 +354,9 @@ struct SpotifyTrackRow: View {
 
     @State private var alertMessage: String?
     @State private var showAlert = false
+    /// 只有「在 Spotify 播放」找不到裝置時，對話框才提供換源播放；
+    /// 換源本身失敗時不再提供同一顆按鈕，避免點了整批重匹配迴圈。
+    @State private var alertOffersAlternateSource = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -386,6 +390,7 @@ struct SpotifyTrackRow: View {
             Button {
                 Task {
                     if let message = await app.playSpotifyListViaAlternateSource(list.isEmpty ? [item] : list, startAt: index) {
+                        alertOffersAlternateSource = false
                         alertMessage = message
                         showAlert = true
                     }
@@ -399,7 +404,7 @@ struct SpotifyTrackRow: View {
 
             Menu {
                 Button {
-                    primaryPlay()
+                    playOnSpotifyDevice()
                 } label: {
                     Label(app.ltw.isInRoom ? "換源播放並同步一起聽" : "在 Spotify 播放",
                           systemImage: "play.circle")
@@ -439,11 +444,14 @@ struct SpotifyTrackRow: View {
             Button("在 Spotify 開啟") {
                 if let url = item.openInSpotifyURL { openURL(url) }
             }
-            Button("換源播放") {
-                Task {
-                    if let message = await app.playSpotifyListViaAlternateSource(list.isEmpty ? [item] : list, startAt: index) {
-                        alertMessage = message
-                        showAlert = true
+            if alertOffersAlternateSource {
+                Button("換源播放") {
+                    Task {
+                        if let message = await app.playSpotifyListViaAlternateSource(list.isEmpty ? [item] : list, startAt: index) {
+                            alertOffersAlternateSource = false
+                            alertMessage = message
+                            showAlert = true
+                        }
                     }
                 }
             }
@@ -453,13 +461,29 @@ struct SpotifyTrackRow: View {
         }
     }
 
-    /// 點歌預設動作：房間內換源同步；房間外控制 Spotify 照清單順序播放。
+    /// 點歌預設動作（上一版行為）：直接換源播放原曲，在本 App 內聽，
+    /// 照清單順序從點的那首播（找不到原曲的跳過並回報）；一起聽
+    /// 房間內同步給成員。不走 Spotify 裝置控制、不跳「找不到裝置」。
     private func primaryPlay() {
+        Task {
+            if let message = await app.playSpotifyListViaAlternateSource(
+                list.isEmpty ? [item] : list, startAt: index) {
+                alertOffersAlternateSource = false
+                alertMessage = message
+                showAlert = true
+            }
+        }
+    }
+
+    /// 明確選「在 Spotify 播放」才走 Web API 控制 Spotify 裝置
+    /// （照清單順序、關隨機）；沒裝置時才顯示找不到裝置訊息。
+    private func playOnSpotifyDevice() {
         Task {
             let contextUri = playlistId.map { "spotify:playlist:\($0)" }
             if let message = await app.playOnSpotify(
                 item, list: list.isEmpty ? nil : list,
                 startAt: index, contextUri: contextUri) {
+                alertOffersAlternateSource = true
                 alertMessage = message
                 showAlert = true
             }

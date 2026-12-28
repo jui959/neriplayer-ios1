@@ -47,6 +47,14 @@ final class AppCoordinator: ObservableObject {
     /// 換源播放的原曲對映：顯示曲目 key（channelId:audioId）→ 原曲（Spotify）。
     /// 愛心狀態/收藏/同步一律以原曲為準，不因換源變成另一首。
     private var likedOriginByKey: [String: Track] = [:]
+    /// Spotify 換源佇列的待匹配佔位：spotify track id → 原始項目。
+    /// 佇列先放佔位曲目保順序，輪到哪首才匹配哪首（點的那首先播，
+    /// 不等整個歌單匹配完）；匹配成功就把佔位換成實際音源曲目。
+    private var spotifyPendingById: [String: SpotifyTrackItem] = [:]
+    /// Spotify 換源成功匹配快取（嚴格原曲門檻版，持久化）：
+    /// spotify track id → 實際音源曲目。重播同一首不重搜。
+    private var spotifyAltMatchCache: [String: Track] = [:]
+    private var spotifyPrefetchTask: Task<Void, Never>?
     /// 愛心跨來源同步：按愛心時除了原來源帳號，也自動匹配同一首歌
     /// 同步到另一個已連結帳號（網易雲 ↔ Spotify）。預設開啟，
     /// 設定頁可關閉回到只同步原來源。
@@ -196,6 +204,10 @@ final class AppCoordinator: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "like_match_cache_v2_exact"),
            let cache = try? JSONDecoder().decode([String: String].self, from: data) {
             likeMatchCache = cache
+        }
+        if let data = UserDefaults.standard.data(forKey: "spotify_alt_match_cache_v2_exact"),
+           let cache = try? JSONDecoder().decode([String: Track].self, from: data) {
+            spotifyAltMatchCache = cache
         }
         // 把子物件的變更轉發給 AppCoordinator，保證觀察 app 的檢視能隨一起聽/帳號狀態重新整理
         ltw.objectWillChange.sink { [weak self] _ in
@@ -397,11 +409,42 @@ final class AppCoordinator: ObservableObject {
     /// 內部：解析地址並載入播放（多源解析 / 自動換源 / 失敗推進均在此閉環）
     @discardableResult
     private func startLocal(track: Track, startAtMs: Int64, shouldPlay: Bool,
-                            generation: Int? = nil) async -> Bool {
+                            generation: Int? = nil,
+                            advanceOnFailure: Bool = true) async -> Bool {
         // 沒帶世代的呼叫視為一次新的播放意圖；帶世代的呼叫（換源/切歌/
         // 遠端狀態）沿用該意圖，過期結果在解析前後各擋一次。
         let generation = generation ?? beginPlayIntent()
         guard isCurrentGeneration(generation) else { return false }
+        // Spotify 換源佇列佔位：輪到這首才匹配原曲（懶匹配），
+        // 匹配成功換掉佇列佔位再播實際音源；找不到原曲就跳下一首
+        // 並明說，不跳 Spotify 裝置對話框、不重匹配整個歌單。
+        if track.channelId == SourceRegistry.spotifyId,
+           let item = spotifyPendingById[track.audioId] {
+            statusMessage = "換源匹配原曲：\(item.name)…"
+            guard let converted = await convertSpotifyToPlayable(item) else {
+                guard isCurrentGeneration(generation) else { return false }
+                spotifyPendingById[item.id] = nil
+                statusMessage = "跳過找不到原曲：\(item.name) - \(item.artistText)"
+                consecutivePlayFailures += 1
+                if advanceOnFailure { await advanceAfterFailure(shouldPlay: shouldPlay) }
+                return false
+            }
+            guard isCurrentGeneration(generation) else { return false }
+            spotifyPendingById[item.id] = nil
+            if currentTrack?.channelId == SourceRegistry.spotifyId,
+               currentTrack?.audioId == item.id {
+                queue[currentIndex] = converted
+            } else if let idx = queue.firstIndex(where: {
+                $0.channelId == SourceRegistry.spotifyId && $0.audioId == item.id
+            }) {
+                queue[idx] = converted
+            }
+            let ok = await startLocal(track: converted, startAtMs: startAtMs,
+                                      shouldPlay: shouldPlay, generation: generation,
+                                      advanceOnFailure: advanceOnFailure)
+            if ok { prefetchSpotifyAlternateMatches(after: currentIndex) }
+            return ok
+        }
         refreshAttempts = 0
         let result = await resolveStream(for: track)
         if Task.isCancelled || !isCurrentGeneration(generation) { return false }
@@ -422,7 +465,7 @@ final class AppCoordinator: ObservableObject {
             activeQualityLabel = nil
             activeQualityDowngradeReason = nil
             if failure.kind != .cancelled { statusMessage = failure.message }
-            await advanceAfterFailure(shouldPlay: shouldPlay)
+            if advanceOnFailure { await advanceAfterFailure(shouldPlay: shouldPlay) }
             return false
         }
     }
@@ -2976,54 +3019,91 @@ final class AppCoordinator: ObservableObject {
         return statusMessage.isEmpty ? "換源後仍無法播放" : statusMessage
     }
 
-    /// 換源播放一整批 Spotify 歌曲（歌單/收藏）：照清單顯示順序逐首
-    /// 匹配原曲，從 startAt 那首開始播；佇列只放換源成功、可在本機
-    /// 播放的曲目，一起聽同步後成員都能播。找不到原曲的歌會跳過，
-    /// 並在狀態訊息明說跳過哪幾首，不無聲跳序讓人以為隨機。
+    /// 換源播放一整批 Spotify 歌曲（歌單/收藏）：佇列先放佔位曲目
+    /// 保清單順序，只匹配點的那首就開播，不等整個歌單匹配完
+    /// （舊版逐首匹配全部才播，歌單大就卡在「匹配中」聽不了；
+    /// 匹配完播放啟動失敗又回傳訊息跳回同一對話框，再點換源就
+    /// 整批重匹配，形成迴圈）。其餘歌曲輪到時才懶匹配
+    /// （startLocal 佔位路徑），並背景預匹配接下來幾首；找不到
+    /// 原曲的跳過並明說。回傳 nil 表示已開播或已在往下一首推進，
+    /// 不跳對話框；整批都找不到原曲才回傳失敗文案。
     @discardableResult
     func playSpotifyListViaAlternateSource(_ items: [SpotifyTrackItem], startAt index: Int = 0) async -> String? {
         guard !items.isEmpty else { return "沒有可播放的歌曲" }
         let generation = beginPlayIntent()
         shuffleEnabled = false
-        var converted: [Track] = []
+        spotifyPrefetchTask?.cancel()
+        spotifyPendingById = Dictionary(items.map { ($0.id, $0) },
+                                        uniquingKeysWith: { first, _ in first })
+        queue = items.map { spotifyAltMatchCache[$0.id] ?? $0.track }
+        for item in items where spotifyAltMatchCache[item.id] != nil {
+            spotifyPendingById[item.id] = nil
+        }
+        var i = min(max(0, index), items.count - 1)
         var skippedNames: [String] = []
-        var startConvertedIndex: Int?
-        for (i, item) in items.enumerated() {
+        while i < items.count {
             guard isCurrentGeneration(generation) else { return nil }
-            statusMessage = "換源匹配原曲中 \(i + 1)/\(items.count)：\(item.name)"
-            if let track = await convertSpotifyToPlayable(item) {
-                if i >= index, startConvertedIndex == nil {
-                    startConvertedIndex = converted.count
+            currentIndex = i
+            guard let track = currentTrack else { break }
+            // 只匹配/啟動這一首；失敗（無原曲或串流起不來）就往
+            // 下一首，不等後面全部匹配，也不跳裝置對話框。
+            let ok = await startLocal(track: track, startAtMs: 0, shouldPlay: true,
+                                      generation: generation,
+                                      advanceOnFailure: false)
+            guard isCurrentGeneration(generation) else { return nil }
+            if ok {
+                if ltw.isInRoom, let cur = currentTrack {
+                    // 同步給成員的佇列只放已匹配的實際音源曲目，
+                    // 未匹配的 Spotify 佔位成員播不了，不送進房間。
+                    let syncQueue = queue.filter { $0.channelId != SourceRegistry.spotifyId }
+                    let syncIndex = syncQueue.firstIndex(where: { sameTrack($0, cur) }) ?? 0
+                    ltw.sendSetTrack(track: cur, queue: syncQueue, currentIndex: syncIndex,
+                                     positionMs: 0, shouldPlay: true,
+                                     repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
                 }
-                converted.append(track)
-            } else {
-                skippedNames.append(item.name)
+                var message = "已換源播放原曲：\(currentTrack?.name ?? items[i].name)"
+                if !skippedNames.isEmpty {
+                    message += "；跳過 \(skippedNames.count) 首找不到原曲/無法播放：\(skippedNames.prefix(3).joined(separator: "、"))"
+                }
+                statusMessage = message
+                prefetchSpotifyAlternateMatches(after: i)
+                return nil
+            }
+            skippedNames.append(items[i].name)
+            i += 1
+        }
+        guard isCurrentGeneration(generation) else { return nil }
+        let message = "換源失敗：從這首起的歌曲在網易雲/B站都找不到可播放的原曲（變體版不採用），可改用「在 Spotify 開啟」"
+        statusMessage = message
+        return message
+    }
+
+    /// 背景預匹配接下來幾首 Spotify 佔位（不擋當前播放、不改
+    /// 狀態訊息）；新點歌會取消舊預匹配，結果只寫回仍在佇列裡
+    /// 的佔位，順序不變。
+    private func prefetchSpotifyAlternateMatches(after index: Int, count: Int = 3) {
+        spotifyPrefetchTask?.cancel()
+        let upcoming: [SpotifyTrackItem] = queue.enumerated().compactMap { idx, track in
+            guard idx > index, idx <= index + count,
+                  track.channelId == SourceRegistry.spotifyId else { return nil }
+            return spotifyPendingById[track.audioId]
+        }
+        guard !upcoming.isEmpty else { return }
+        spotifyPrefetchTask = Task { [weak self] in
+            for item in upcoming {
+                if Task.isCancelled { return }
+                guard let self,
+                      let converted = await self.convertSpotifyToPlayable(item)
+                else { continue }
+                if Task.isCancelled { return }
+                self.spotifyPendingById[item.id] = nil
+                if let idx = self.queue.firstIndex(where: {
+                    $0.channelId == SourceRegistry.spotifyId && $0.audioId == item.id
+                }) {
+                    self.queue[idx] = converted
+                }
             }
         }
-        guard isCurrentGeneration(generation) else { return nil }
-        guard !converted.isEmpty else {
-            let message = "換源失敗：這批歌曲在網易雲/B站都找不到原曲（變體版不採用）"
-            statusMessage = message
-            return message
-        }
-        queue = converted
-        currentIndex = min(startConvertedIndex ?? 0, queue.count - 1)
-        guard let track = currentTrack else { return "換源失敗" }
-        let ok = await startLocal(track: track, startAtMs: 0, shouldPlay: true,
-                                  generation: generation)
-        guard isCurrentGeneration(generation) else { return nil }
-        if ok, ltw.isInRoom, let cur = currentTrack {
-            ltw.sendSetTrack(track: cur, queue: queue, currentIndex: currentIndex,
-                             positionMs: 0, shouldPlay: true,
-                             repeatMode: repeatMode, shuffleEnabled: shuffleEnabled)
-        }
-        var message = "已照順序換源 \(converted.count)/\(items.count) 首\(ltw.isInRoom ? "，並同步到一起聽" : "")"
-        if !skippedNames.isEmpty {
-            let shown = skippedNames.prefix(3).joined(separator: "、")
-            message += "；跳過 \(skippedNames.count) 首找不到原曲：\(shown)\(skippedNames.count > 3 ? "…" : "")"
-        }
-        statusMessage = message
-        return ok ? nil : (statusMessage.isEmpty ? "換源後仍無法播放" : statusMessage)
     }
 
     /// 記錄換源原曲，讓愛心以 Spotify 原曲為準（收藏/同步都算原曲）。
@@ -3040,12 +3120,17 @@ final class AppCoordinator: ObservableObject {
     /// 覆蓋——舊版覆蓋後，播到錯歌也看不出來。愛心仍以 Spotify 原曲為準
     /// （recordLikedOrigin 對映），封面優先用 Spotify 的完整封面。
     private func convertSpotifyToPlayable(_ item: SpotifyTrackItem) async -> Track? {
+        if let cached = spotifyAltMatchCache[item.id] {
+            recordLikedOrigin(converted: cached, spotifyItem: item)
+            return cached
+        }
         if let song = await matchNeteaseSong(name: item.name, artist: item.artistText,
                                              durationMs: item.durationMs,
                                              album: item.album) {
             var track = song.track
             track.coverUrl = item.coverUrl ?? song.coverUrl
             recordLikedOrigin(converted: track, spotifyItem: item)
+            cacheSpotifyAltMatch(track, for: item)
             return track
         }
         // B站備援：多組查詢彙整去重（含簡體/歌手別名變體、pageSize 50），
@@ -3078,9 +3163,17 @@ final class AppCoordinator: ObservableObject {
             var track = best.track
             track.coverUrl = item.coverUrl ?? best.coverUrl
             recordLikedOrigin(converted: track, spotifyItem: item)
+            cacheSpotifyAltMatch(track, for: item)
             return track
         }
         return nil
+    }
+
+    private func cacheSpotifyAltMatch(_ track: Track, for item: SpotifyTrackItem) {
+        spotifyAltMatchCache[item.id] = track
+        if let data = try? JSONEncoder().encode(spotifyAltMatchCache) {
+            UserDefaults.standard.set(data, forKey: "spotify_alt_match_cache_v2_exact")
+        }
     }
 
     /// 以歌名+歌手在網易雲找原曲（換源、Spotify 歌詞、愛心跨來源同步共用）。
