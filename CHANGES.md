@@ -557,3 +557,5 @@ EQ 的 AVAudioUnitEQ 節點從未 attach 到任何引擎（死代碼，預設關
 - 換源失敗的對話框不再提供「換源播放」按鈕（只有明確選
   「在 Spotify 播放」找不到裝置時才提供），杜絕重匹配迴圈；
   已開播/往下一首推進時不回傳訊息、不跳對話框。
+
+<!-- rebuild trigger 2026-12-28: macOS runner capacity cancellation -->
